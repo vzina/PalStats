@@ -1,146 +1,70 @@
 # PalStats
 
-轻量 macOS 菜单栏系统监控工具。继承 SystemPal 5.2 的简约克制风格：菜单栏纯文字指标 + 单击悬浮详情面板，无花哨动画、无复杂仪表盘。
+PalStats 是一款常驻 macOS 菜单栏的系统监控工具。你可以在菜单栏查看实时指标，单击展开趋势和资源用量。监控数据仅在本机处理，无需登录，不上传用户数据。
 
-**所有数据均在本地计算，不上传任何用户数据，无需登录账号。**
+**系统要求：** macOS 13 Ventura 或更高版本，支持 Apple Silicon 和 Intel Mac。
 
-- 最低支持：macOS 13 (Ventura)（`Package.swift` 与 `Resources/Info.plist` 中可配置）
-- 架构：Apple Silicon (arm64) + Intel (x86_64) universal
-- 技术栈：Swift 5.9+ / SwiftUI + AppKit 混合（菜单栏用 AppKit `NSStatusItem`，面板与设置用 SwiftUI）；零第三方依赖
-- 形态：`LSUIElement` 菜单栏常驻应用，无 Dock 图标
+[下载版本](https://github.com/vzina/PalStats/releases) · [报告问题](https://github.com/vzina/PalStats/issues) · [发布指南](docs/releasing.md)
 
-## 功能清单
+## 安装与启动
 
-| 功能 | 说明 |
-|---|---|
-| 菜单栏实时监控 | CPU / 内存 / 网络上下行 / 磁盘读写；指标可开关、拖拽排序、紧凑模式；刷新频率三档（低 5s / 中 2s / 高 1s，默认中档）；**P/E 核分栏展示**（Apple Silicon 专属开关，无集群数据自动回退总负载） |
-| 单击弹出详情面板 | 各指标 2~5 分钟趋势折线（时长可调；**温度/风扇趋势图**随 Helper 数据自动出现）；进程列表（CPU/内存排序，选中结束，二次确认，白名单保护）；内存详情（App 内存/文件缓存/交换分区）；【释放文件缓存】按钮；电池信息（电量/循环/健康）；传感器（有数据才渲染）；打开活动监视器快捷按钮 |
-| 系统盘空间 | 详情面板显示已用、可用和总量。偏好设置 → 菜单栏 → 磁盘，可选读写速度、剩余空间、已用百分比、容量饼图、饼图 + 剩余空间或容量圆环。图形显示已用比例；剩余超过 20% 为正常，10%～20% 为注意，不足 10% 为紧张。状态色可在外观细节调整。 |
-| 右键快捷菜单 | 偏好设置 / 释放缓存 / 退出 |
-| 告警系统 | CPU / 温度 / 内存自定义阈值；**默认全部关闭**；触发时菜单栏文字变红 + 系统通知（上升沿一次，不重复骚扰）；连续 3 次越限防抖 + 滞回恢复 |
-| 偏好设置 | 菜单栏：布局、开关、排序与外观细节；告警：各项通知及独立的内存操作；通用：开机自启、刷新频率、面板时长、主题及权限说明 |
-| 传感器（可选） | CPU/GPU 温度、风扇转速，经随包 Helper（`palstats-helper`）读取 SMC；**读取失败/Helper 缺失时自动隐藏，不崩溃** |
+在 GitHub Releases 中选择一个版本，下载名称带有 `Universal` 的安装包。两种格式包含相同的应用，任选一种即可：
 
-## 功能边界与诚实说明（禁止夸大）
+- **DMG**：打开磁盘映像，将 PalStats 拖到 `Applications`，然后推出磁盘映像。
+- **ZIP**：解压后，将 PalStats 拖到「应用程序」文件夹。
 
-1. **释放文件缓存**：在面板或右键菜单中手动点击后，非沙盒版通过系统授权对话框请求执行固定命令 `/usr/sbin/purge`。可以取消，不保存密码，不以管理员身份运行主应用。仅尝试回收文件缓存，不回收 App 内存，不保证提速。
-2. **温度/风扇（SMC）**：仅通过独立 Helper 只读 AppleSMC 私有接口，不控制风扇。[协议参考](https://github.com/beltex/SMCKit) · [芯片测点参考](https://github.com/exelban/stats/blob/master/Modules/Sensors/values.swift)。M 系列显示可读 CPU、GPU 测点各自的平均温度，不是最高核心温度；Intel 按优先级选择可用测点。菜单栏和告警只用 CPU 温度，不用 GPU、SSD 或未知读数替代。菜单栏及趋势展示各次采样的最高风扇转速，硬件区列出每台风扇，真实 0 RPM 与缺测分开处理。
-3. **结束进程**：仅能结束当前用户拥有的普通进程。内置系统关键进程白名单（launchd/WindowServer/loginwindow 等 + 系统路径前缀），白名单命中直接拦截不发信号；系统保护（EPERM）捕获后提示，不强行重试。杀掉前必须二次确认。
-4. **内存口径**：绿色为空闲页（扣除预读页），蓝色为文件支持页估算的缓存，黄色为 App 与其他占用（含压缩器物理占用），红色为固定内存。黄色按物理总量扣除其余三项估算，不等同活动监视器的 App 内存。占用率及告警使用黄、红两项之和占总量的比例。交换空间单列，不计入饼图。偏好设置 → 菜单栏 → 内存 → 经典四色，可在菜单栏显示相同图例。CPU 和内存同时开启时，可在任一行选择合并图标；重新选择独立样式即可解除合并。点击面板内的实时读数可切换横向趋势图。
-5. **通知**：仅在用户首次开启告警时温和请求一次授权，可拒绝；拒绝后告警仍驱动菜单栏变色，只是不发系统通知。ad-hoc 签名的开发版通知可能偶发不可达（正式分发需 Developer ID + 公证）。
-6. **明确不做**：per-app 网络统计（需私有 API）、截图/音乐/媒体等无关小工具、大量传感器仪表盘。
+从「应用程序」打开 PalStats。应用不显示 Dock 图标，请在屏幕顶部的菜单栏查看指标。
 
-## 工程结构
+> 自动发布的安装包使用临时签名（ad-hoc），未经 Apple 公证。macOS 可能阻止打开。请确认下载来源；对来源有疑问时不要运行。可按[发布指南](docs/releasing.md)核对文件完整性，或从源码构建。
 
-```
-PalStats/
-├── Package.swift                  # SwiftPM 工程（macOS 13+）
-├── Makefile                       # make app / run / test / clean
-├── Resources/Info.plist           # LSUIElement、最低版本
-├── Scripts/
-│   ├── make_app.sh                # 开发调试：组装 .app + ad-hoc 签名
-│   └── sign_and_package.sh        # 正式发布：universal 双架构 + Developer ID + 公证
-├── Sources/
-│   ├── PalStats/
-│   │   ├── App/                   # 入口与组装（PalStatsApp / AppDelegate）
-│   │   ├── MenuBarAgent/          # 菜单栏：StatusItem、指标渲染、左右键分流、告警着色
-│   │   ├── MonitorService/        # 采样服务：引擎 + 6 采样器 + 趋势缓冲 + HelperLauncher
-│   │   │   └── Samplers/          # CPU / 内存 / 网络 / 磁盘 / 电池 / 传感器
-│   │   ├── MemoryHelper/          # 内存三分读取 + purge 缓存释放
-│   │   ├── ProcessManager/        # 进程列表 / 终止 / 系统白名单
-│   │   ├── AlertService/          # 阈值评估（防抖+滞回）/ 通知 / 图标变色
-│   │   ├── PopoverView/           # 悬浮面板：趋势图 / 内存详情 / 进程列表 / 硬件 / 快捷操作
-│   │   ├── Settings/              # UserDefaults 持久化 + 五组设置页
-│   │   └── Support/               # 格式化工具、沙盒能力探测（AppCapabilities）
-│   └── palstats-helper/           # SharedHelper：SMC 传感器读取 CLI（JSON 输出）
-└── Tests/PalStatsTests/           # 37 项单元/冒烟测试
-```
+## 使用方法
 
-数据层与视图层完全解耦：`MonitorEngine` 是唯一采样源（utility QoS 后台队列），快照经主线程观察者分发给菜单栏渲染、面板模型、告警服务；视图层不直接触碰系统 API。
+| 操作 | 用途 |
+| --- | --- |
+| 单击菜单栏指标 | 查看 CPU、内存、网络、磁盘、进程和可用的硬件信息 |
+| 单击面板中的实时读数 | 切换趋势图，显示最近 2～5 分钟的数据 |
+| 右键单击菜单栏指标 | 打开偏好设置、释放文件缓存或退出 |
+| 偏好设置 → 菜单栏 | 开关指标、拖动排序、选择数字或图形样式、调整颜色 |
+| 偏好设置 → 告警 | 设置 CPU、内存和温度阈值。告警默认关闭 |
+| 偏好设置 → 通用 | 设置开机自启、主题和刷新间隔（1、2 或 5 秒，默认 2 秒） |
 
-## 构建与运行
+## 如何理解读数
 
-### 开发调试
+- **CPU**：支持在 Apple Silicon 上分开显示性能核与能效核负载。无法获取分组数据时显示总负载。
+- **内存**：经典四色图中，绿色表示空闲，蓝色表示文件缓存，黄色表示 App 与其他占用，红色表示固定内存。黄色是扣除其余三类后的估算值，含压缩器的物理占用，不等同于「活动监视器」的 App 内存。占用率和告警按黄色与红色之和计算，交换空间单列。CPU 和内存同时开启时可合并图标。
+- **系统盘**：菜单栏可显示读写速度、剩余空间、已用百分比或容量图。图形表示已用比例，颜色按剩余比例判断：超过 20% 为正常，10%～20% 为注意，低于 10% 为紧张。
+- **温度和风扇**：辅助程序 `palstats-helper` 仅读取 AppleSMC，不控制风扇。M 系列分别显示可读 CPU、GPU 测点的平均温度；Intel 按优先级选择可用测点。菜单栏和温度告警仅使用 CPU 温度。风扇摘要显示最高转速，硬件区按风扇列出。读不到数据时隐藏对应项，缺测不等于 0 RPM。
+- **电池**：有可用数据时显示电量、循环次数和健康度。没有内置电池的 Mac 不显示这一栏。
+
+## 权限与操作范围
+
+常规监控不需要管理员权限。以下操作由用户主动开启或确认：
+
+| 操作 | 权限与限制 |
+| --- | --- |
+| 指标告警 | 连续 3 次越限后菜单栏标红。允许系统通知后可接收提醒；拒绝通知不影响标红。临时签名版本的通知投递可能受限 |
+| 释放文件缓存 | 手动操作时由系统请求管理员授权，允许取消。只执行 `/usr/sbin/purge`，不保存密码，不释放 App 内存，也不保证提速。后台不会弹出提权请求 |
+| 结束进程 | 仅限当前用户的普通进程，需二次确认。受保护的系统进程不可结束。操作前请保存工作 |
+| 开机自启 | 可在偏好设置中关闭，也可在 macOS 的登录项设置中管理 |
+
+## 从源码构建
+
+需要 macOS、Xcode 和 Swift 5.9 或更高版本。项目使用 Swift Package Manager、SwiftUI 和 AppKit，不依赖第三方 Swift 包。
 
 ```bash
-make app        # 编译 + 组装 build/PalStats.app（ad-hoc 签名）
-make run        # 启动（菜单栏出现指标文字）
-make test       # 单元测试（37 项，含本机真实系统 API 冒烟）
+git clone https://github.com/vzina/PalStats.git
+cd PalStats
+swift test --jobs 4
+make run
 ```
 
-或用 Xcode：`open Package.swift`，选择 PalStats scheme 运行。
+`make run` 会构建并打开本机架构的调试版。只构建应用可运行 `make app`；使用 Xcode 开发可运行 `open Package.swift`。部分测试使用真实系统接口，建议在已登录的 macOS 桌面会话中运行。
 
-验证 Helper 传感器读取（可选）：
+| 目录 | 内容 |
+| --- | --- |
+| [Sources/PalStats](Sources/PalStats) | 菜单栏、详情面板、采样、告警、进程与偏好设置 |
+| [Sources/palstats-helper](Sources/palstats-helper) | 温度和风扇读取工具 |
+| [Tests/PalStatsTests](Tests/PalStatsTests) | 单元测试和系统接口测试 |
+| [Scripts](Scripts) | 开发构建、通用包组装、签名与公证 |
 
-```bash
-./.build/debug/palstats-helper sensors
-# → {"ok":true,"temperatures":[{"label":"...","value":45.2,"unit":"°C"}],"fans":[...]}
-```
-
-### 正式发布（Developer ID 签名 + 公证）
-
-前置条件：
-
-1. 钥匙串中有 **Developer ID Application** 证书；
-2. 创建 notarytool 凭证 profile（一次性）：
-   ```bash
-   xcrun notarytool store-credentials "palstats-notary" \
-       --apple-id "you@example.com" --team-id "TEAMID"
-   ```
-
-打包：
-
-```bash
-export PALSTATS_SIGN_ID="Developer ID Application: Your Name (TEAMID)"
-export PALSTATS_NOTARY_PROFILE="palstats-notary"
-./Scripts/sign_and_package.sh          # universal 构建 → 签名 → 公证 → staple
-./Scripts/sign_and_package.sh --build-only   # 仅构建验证（不签名）
-```
-
-脚本要点：双架构 `lipo` 合并；先签内层 Helper 再签外层 App；`--options runtime`（hardened runtime，公证要求）+ `--timestamp`；无自定义 entitlements（最小权限）。
-
-## 权限说明
-
-| 能力 | 权限 | 说明 |
-|---|---|---|
-| CPU/内存/网络/磁盘/电池统计 | **无需任何权限** | 全部系统公开 API（host_statistics64 / getifaddrs / IOKit 注册表 / IOKit 电池服务），最小权限原则 |
-| 通知 | 用户授权（可选） | 仅首次开启告警时请求一次；拒绝后静默降级为仅图标变色 |
-| 温度/风扇 | 无系统权限，依赖随包 Helper | SMC 私有接口读取失败自动隐藏；不装特权组件、不索取 root |
-| 结束进程 | 无特殊权限 | 仅能终止同用户进程；系统保护由 EPERM 捕获 |
-| 释放缓存 | 需要管理员权限（用户自行决策） | 手动操作时按需授权；启动和后台不请求提权 |
-| 开机自启 | 无 | SMAppService（macOS 13+），注册失败自动恢复开关状态 |
-
-## 沙盒（App Store）vs 非沙盒差异
-
-| 能力 | 非沙盒版（当前） | App Store 沙盒版 |
-|---|---|---|
-| CPU/内存/网络/磁盘/电池 | ✅ | ✅（公开 API 不受沙盒限制） |
-| 趋势图/面板/设置/告警/通知 | ✅ | ✅ |
-| 温度/风扇（执行 Helper） | ✅ | ❌ 沙盒禁止执行外部进程 → 整块隐藏 |
-| 释放文件缓存（purge） | ⚠️ 需管理员权限 | ❌ 沙盒禁止 → 按钮隐藏 |
-| 结束进程（kill） | ⚠️ 仅同用户进程 | ❌ 沙盒禁止 kill 其他进程 → 列表只读 |
-| 开机自启 | ✅ SMAppService | ✅（需有效签名） |
-
-**沙盒能力开关已落地**（`Support/AppCapabilities.swift`）：运行时通过 `com.apple.security.app-sandbox` entitlement 探测沙盒状态，自动隐藏受限能力——
-
-- 沙盒构建：`./Scripts/make_app.sh debug sandbox`（注入 entitlements 并签名）；
-- 已实测：沙盒版正常启动，Helper 子进程不再拉起（温度/风扇/相关菜单项自动消失），内存详情与进程列表显示只读说明；非沙盒版 Helper 轮询正常；
-- 防御性兜底：`CacheReclaimer` / `ProcessTerminator` / `HelperLauncher` 内部同样有沙盒 guard，任何调用路径都不会在沙盒下触碰受限 API。
-
-正式上架 App Store 仍需：Provisioning Profile + App Store 分发证书签名（`sign_and_package.sh` 的公证流程适用于非沙盒 Developer ID 分发）。
-
-## 已知限制
-
-- **ad-hoc 开发版**：macOS 可能对未签名/自签名应用加强 Gatekeeper 拦截；通知投递可能不稳定。正式使用请走 Developer ID + 公证。
-- **SMC 键名差异**：机型与系统更新可能导致部分测点失效，读取不到时隐藏。CPU 温度告警只计入独立的 Helper 读数，连续 3 次达到阈值才提醒。
-- **purge 权限**：手动授权不授予后台持续权限。普通权限下自动释放仅尝试发出手动操作提醒，需要允许通知。
-- **传感器趋势粒度**：温度/风扇 15s 轮询一次，面板趋势图为阶梯状（两次轮询间数值保持）；缺测点跳过不填 0（避免假谷底）。
-- **多显示器/多空间**：面板跟随点击的 StatusItem 定位，未做跨空间特殊处理。
-
-## 测试
-
-```bash
-make test
-```
-
-覆盖：趋势缓冲裁剪、采样器真实 API 冒烟（本机）、白名单拦截规则、进程列表读取、告警防抖/滞回/默认关闭、Helper JSON 解析与合理性过滤、降级路径（Helper 缺失 → 空组）。
+维护者请参阅[发布指南](docs/releasing.md)，了解如何推送版本标签、验证安装包或使用 Developer ID 签名。
