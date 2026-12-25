@@ -1,9 +1,8 @@
 // 系统关键进程白名单（用户确认：UI 拦截 + EPERM 捕获，绝不强行终止）。
 //
 // 双层防护：
-// 1. 本白名单：关键系统进程/守护进程，UI 直接拦截，连信号都不发送；
-// 2. 系统保护：即便不在白名单，root/其他用户进程 kill 会返回 EPERM，
-//    由 ProcessTerminator 捕获并提示"受系统保护"。
+// 1. 关键系统进程/守护进程在 UI 直接拦截。
+// 2. ProcessTerminator 复核应用身份及用户，只请求正常退出。
 //
 // 边界说明：/System/Applications 下的用户级系统 App（计算器、地图等）不拦截，
 // 与活动监视器行为一致；拦截范围聚焦"杀掉会影响系统稳定"的组件。
@@ -44,9 +43,10 @@ enum SystemProcessWhitelist {
         if pid <= 1 { return true }
         if pid == getpid() { return true }
         if criticalNames.contains(name) { return true }
-        if let path = executablePath,
-           criticalPathPrefixes.contains(where: { path.hasPrefix($0) }) {
-            return true
+        if let path = executablePath {
+            // 应用的本地化名称可能与可执行文件名不同。
+            if criticalNames.contains((path as NSString).lastPathComponent) { return true }
+            if criticalPathPrefixes.contains(where: { path.hasPrefix($0) }) { return true }
         }
         return false
     }

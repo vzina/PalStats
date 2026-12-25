@@ -1,10 +1,4 @@
-// 进程列表区块：按 CPU / 内存排序的 TOP 进程；选中后可结束进程。
-//
-// 交互链路（用户确认的策略）：
-// 1. 选中进程 → 点「结束进程」；
-// 2. 白名单/系统关键进程 → 直接提示"受保护"，不弹确认框、不发信号；
-// 3. 普通进程 → 二次确认弹窗（.alert，明示后果）→ 终止 → 如实反馈结果；
-// 4. EPERM 等系统保护错误 → 提示"受系统保护"，不强行尝试。
+// 只列普通应用主进程，不累计辅助进程用量。退出需通过白名单检查和二次确认。
 import SwiftUI
 
 struct ProcessListView: View {
@@ -13,7 +7,7 @@ struct ProcessListView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 8) {
-                sortButton("进程名称", .name)
+                sortButton("应用主进程", .name)
                 Button(action: model.refresh) { Image(systemName: "arrow.clockwise") }
                     .buttonStyle(.borderless).disabled(model.isLoading).help("刷新进程列表").accessibilityLabel("刷新进程列表")
                 Spacer(minLength: 0)
@@ -25,7 +19,7 @@ struct ProcessListView: View {
                 ForEach(model.processes) { item in
                     HStack(spacing: 8) {
                         Text(item.name)
-                            .help("\(item.name) · PID \(item.pid)")
+                            .help("\(item.name) · PID \(item.pid)\n仅统计主进程，不含子进程。")
                             .lineLimit(1)
                             .truncationMode(.middle)
                         Spacer()
@@ -49,11 +43,11 @@ struct ProcessListView: View {
             HStack {
                 // 沙盒限制：App Store 版禁止 kill 进程 → 列表只读，按钮隐藏（能力差异见 AppCapabilities）
                 if AppCapabilities.canTerminateProcesses {
-                    Button("结束进程") { model.requestTerminate() }
+                    Button("退出应用…") { model.requestTerminate() }
                         .controlSize(.small)
                         .disabled(model.selection == nil)
                     Spacer()
-                    Text("仅可结束你自己的普通进程")
+                    Text("CPU 和内存不含子进程")
                         .font(.caption2)
                         .foregroundStyle(.tertiary)
                 } else {
@@ -72,11 +66,11 @@ struct ProcessListView: View {
         }
         .onAppear { model.refresh() }
         // 二次确认弹窗（产品规格：杀掉前必须二次确认）
-        .alert("结束「\(model.pendingItem?.name ?? "")」？", isPresented: $model.showConfirm) {
-            Button("结束", role: .destructive) { model.terminatePending() }
+        .alert("退出「\(model.pendingItem?.name ?? "")」？", isPresented: $model.showConfirm) {
+            Button("退出", role: .destructive) { model.terminatePending() }
             Button("取消", role: .cancel) { model.pendingItem = nil }
         } message: {
-            Text("该进程将被终止，其未保存的内容可能丢失。系统关键进程受保护，无法结束。")
+            Text("这会请求整个应用退出，请先保存工作。应用可能提示你确认保存。")
         }
     }
 
@@ -141,7 +135,7 @@ final class ProcessListModel: ObservableObject {
         if let selected = selection, !processes.contains(selected) { selection = nil }
     }
 
-    /// 后台刷新进程列表（全进程扫描有开销，不进采样循环）
+    /// 仅按需刷新应用主进程，不进采样循环。
     func refresh() {
         guard !isLoading else { return }
         isLoading = true
@@ -182,14 +176,15 @@ final class ProcessListModel: ObservableObject {
         terminator.terminate(item) { [weak self] result in
             guard let self else { return }
             switch result {
-            case .terminated:
-                self.message = "「\(item.name)」已退出。"
-            case .forceTerminated:
-                self.message = "「\(item.name)」未响应优雅退出，已强制结束。"
+            case .requested:
+                self.message = "已请求「\(item.name)」退出。"
+                self.selection = nil
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { [weak self] in self?.refresh() }
+                return
             case .protectedProcess:
                 self.message = "「\(item.name)」受系统保护，无法结束。"
             case .notFound:
-                self.message = "「\(item.name)」已不在运行。"
+                self.message = "无法确认「\(item.name)」仍是原应用，请刷新后重选。"
             case .failed(let reason):
                 self.message = "结束失败：\(reason)"
             }

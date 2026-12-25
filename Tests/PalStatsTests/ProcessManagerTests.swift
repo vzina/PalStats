@@ -81,9 +81,11 @@ final class ProcessManagerTests: XCTestCase {
         let memorySorted = provider.refresh(sortBy: .memory, limit: 100_000)
         XCTAssertFalse(memorySorted.isEmpty, "本机应能读到进程列表")
         // 按内存降序
-        for i in 1..<memorySorted.count {
-            XCTAssertGreaterThanOrEqual(memorySorted[i - 1].memoryBytes, memorySorted[i].memoryBytes)
+        for (first, second) in zip(memorySorted, memorySorted.dropFirst()) {
+            XCTAssertGreaterThanOrEqual(first.memoryBytes, second.memoryBytes)
         }
+        XCTAssertEqual(Set(memorySorted.map(\.pid)).count, memorySorted.count)
+        XCTAssertFalse(memorySorted.contains { $0.pid == getpid() })
         // 口径：只收录当前桌面会话的常规应用主进程。swift test 的 xctest 进程是命令行工具，
         // 不属于 .regular 应用，因此不能断言自身 PID 在列表中；应校验返回项都来自常规应用。
         let regularPids = Set(NSWorkspace.shared.runningApplications
@@ -98,11 +100,26 @@ final class ProcessManagerTests: XCTestCase {
         _ = provider.refresh(sortBy: .cpu, limit: 20)   // 首次：建立基准
         usleep(300_000)
         let second = provider.refresh(sortBy: .cpu, limit: 20)
-        // 第二次刷新后，至少自身进程应有 CPU 差分值（可能为 0）
-        let myPid = getpid()
-        if let mine = second.first(where: { $0.pid == myPid }) {
-            XCTAssertNotNil(mine.cpuPercent)
-        }
+        let values = second.compactMap(\.cpuPercent)
+        XCTAssertFalse(values.isEmpty)
+        XCTAssertEqual(values, values.sorted(by: >))
+        XCTAssertTrue(values.allSatisfy { $0.isFinite && $0 >= 0 })
+    }
+
+    func testReusedPIDCannotTargetNewInstance() throws {
+        let item = try XCTUnwrap(ProcessListProvider().scan().first { $0.launchDate != nil })
+        let app = try XCTUnwrap(NSRunningApplication(processIdentifier: item.pid))
+        XCTAssertTrue(ProcessTerminator.matches(item, application: app))
+        var stale = item
+        stale.launchDate = item.launchDate?.addingTimeInterval(-10)
+        XCTAssertFalse(ProcessTerminator.matches(stale, application: app))
+        stale.launchDate = nil
+        XCTAssertFalse(ProcessTerminator.matches(stale, application: app))
+    }
+
+    func testMainProcessScanPerformance() {
+        let provider = ProcessListProvider()
+        measure { _ = provider.scan() }
     }
 
     // MARK: 终止结果映射（白名单路径，不真实杀进程）

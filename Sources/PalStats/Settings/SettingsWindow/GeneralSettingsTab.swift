@@ -27,7 +27,7 @@ struct GeneralSettingsTab: View {
                             permissionLine("沙盒限制", "不读取温度和风扇，不释放文件缓存，进程列表只读。")
                         } else {
                             permissionLine("温度与风扇", "随附的辅助工具只读取传感器，不控制风扇。无法读取时自动隐藏。")
-                            permissionLine("结束进程", "只能结束自己的普通进程，不能结束受保护的系统进程。")
+                            permissionLine("退出应用", "只请求当前用户的普通应用正常退出，不强制终止受保护的系统进程。")
                             permissionLine("文件缓存", "手动释放时由系统请求管理员授权，可取消。不保存密码，不回收 App 内存，不保证提速。")
                         }
                     }
