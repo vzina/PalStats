@@ -106,10 +106,22 @@ final class ProcessManagerTests: XCTestCase {
         XCTAssertTrue(values.allSatisfy { $0.isFinite && $0 >= 0 })
     }
 
-    func testReusedPIDCannotTargetNewInstance() throws {
-        let item = try XCTUnwrap(ProcessListProvider().scan().first { $0.launchDate != nil })
-        let app = try XCTUnwrap(NSRunningApplication(processIdentifier: item.pid))
+    func testReusedPIDCannotTargetNewInstance() {
+        struct App: RunningApplicationIdentity {
+            var processIdentifier: pid_t = 123
+            var isTerminated = false
+            var activationPolicy: NSApplication.ActivationPolicy = .regular
+            var launchDate: Date? = Date(timeIntervalSince1970: 100)
+            var executableURL: URL? = URL(fileURLWithPath: "/Applications/Example.app/Contents/MacOS/Example")
+        }
+        let app = App()
+        let item = ProcessItem(pid: app.processIdentifier, name: "Example", executablePath: app.executableURL?.path,
+                               memoryBytes: 0, cpuPercent: nil, launchDate: app.launchDate)
         XCTAssertTrue(ProcessTerminator.matches(item, application: app))
+        XCTAssertFalse(ProcessTerminator.matches(item, application: App(isTerminated: true)))
+        XCTAssertFalse(ProcessTerminator.matches(item, application: App(activationPolicy: .accessory)))
+        XCTAssertFalse(ProcessTerminator.matches(item, application: App(launchDate: nil)))
+        XCTAssertFalse(ProcessTerminator.matches(item, application: App(executableURL: nil)))
         var stale = item
         stale.launchDate = item.launchDate?.addingTimeInterval(-10)
         XCTAssertFalse(ProcessTerminator.matches(stale, application: app))

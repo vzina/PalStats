@@ -48,6 +48,15 @@ final class PopoverLayoutTests: XCTestCase {
         panel.toggle(relativeTo: button)
     }
 
+    func testDockAndMenuBarBounds() {
+        let visible = NSRect(x: 0, y: 62, width: 1024, height: 680)
+        for (origin, expected) in [(12, 62), (100, 100), (300, 260)] {
+            let frame = NSRect(origin: NSPoint(x: 10, y: CGFloat(origin)), size: PopoverPanelController.size)
+            let dy = PopoverPanelController.verticalOffset(content: frame, visible: visible, barBottom: 734)
+            XCTAssertEqual(frame.minY + dy, CGFloat(expected))
+        }
+    }
+
     @MainActor
     func testDetailBelowMenuBar() throws {
         _ = NSApplication.shared

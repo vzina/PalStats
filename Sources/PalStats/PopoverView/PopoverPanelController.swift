@@ -11,8 +11,33 @@ final class PopoverPanelController: NSObject, NSPopoverDelegate {
     private let popover = NSPopover()
     private let model: PanelModel
     private var themeSubscription: AnyCancellable?
+    private var placementObservers = Set<AnyCancellable>()
     var panelAppearance: NSAppearance.Name? { popover.appearance?.name }
     static let size = NSSize(width: 346, height: 474)
+
+    // 使用内容坐标而非带有阴影和箭头的窗口外框。屏幕原点可能为负。
+    static func verticalOffset(content: NSRect, visible: NSRect, barBottom: CGFloat) -> CGFloat {
+        let top = min(visible.maxY, barBottom)
+        return min(top - content.maxY, max(0, visible.minY - content.minY))
+    }
+
+    private func keepVisible(below bar: NSWindow) {
+        guard let window = popover.contentViewController?.view.window else { return }
+        func adjust(_ owner: PopoverPanelController, _ window: NSWindow, _ bar: NSWindow) {
+            guard let frame = owner.contentFrameOnScreen, let screen = bar.screen else { return }
+            let dy = Self.verticalOffset(content: frame, visible: screen.visibleFrame, barBottom: bar.frame.minY)
+            guard dy != 0 else { return }
+            window.setFrameOrigin(NSPoint(x: window.frame.minX, y: window.frame.minY + dy))
+        }
+        // 菜单栏宽度变化时 AppKit 会重新定位弹窗，等这一轮布局完成后再校正。
+        NotificationCenter.default.publisher(for: NSWindow.didMoveNotification, object: window)
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self, weak window, weak bar] _ in
+                guard let self, let window, let bar else { return }
+                adjust(self, window, bar)
+            }.store(in: &placementObservers)
+        adjust(self, window, bar)
+    }
 
     // 窗口外框还包含系统箭头和透明边距；实际内容以承载视图为准。
     var contentFrameOnScreen: NSRect? {
@@ -48,11 +73,13 @@ final class PopoverPanelController: NSObject, NSPopoverDelegate {
             if !popover.isShown { model.stop() }
             // 提升为 key window，保证面板内按钮可交互、Esc 可关闭
             popover.contentViewController?.view.window?.makeKey()
+            if popover.isShown, let bar = button.window { keepVisible(below: bar) }
         }
     }
 
     // 包括点击外部和 Esc 关闭。
     func popoverDidClose(_ notification: Notification) {
+        placementObservers.removeAll()
         model.stop()
     }
 }

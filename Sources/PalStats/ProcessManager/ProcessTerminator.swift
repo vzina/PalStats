@@ -8,9 +8,19 @@ enum TerminateResult: Equatable {
     case failed(String)
 }
 
+protocol RunningApplicationIdentity {
+    var processIdentifier: pid_t { get }
+    var isTerminated: Bool { get }
+    var activationPolicy: NSApplication.ActivationPolicy { get }
+    var launchDate: Date? { get }
+    var executableURL: URL? { get }
+}
+
+extension NSRunningApplication: RunningApplicationIdentity {}
+
 final class ProcessTerminator {
     /// 确认框打开期间应用可能退出或重启。身份不同或无法核实就不发送请求。
-    static func matches(_ item: ProcessItem, application: NSRunningApplication) -> Bool {
+    static func matches(_ item: ProcessItem, application: any RunningApplicationIdentity) -> Bool {
         guard let launch = item.launchDate, let path = item.executablePath else { return false }
         return application.processIdentifier == item.pid && !application.isTerminated
             && application.activationPolicy == .regular && application.launchDate == launch
