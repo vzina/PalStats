@@ -6,6 +6,7 @@ import ServiceManagement
 
 struct GeneralSettingsTab: View {
     @ObservedObject private var settings = AppSettings.shared
+    @ObservedObject private var updates = UpdateChecker.shared
 
     var body: some View {
         Form {
@@ -40,6 +41,11 @@ struct GeneralSettingsTab: View {
                     Text(AppVersion.current.label).monospacedDigit().textSelection(.enabled)
                 }
                 HStack(spacing: 18) {
+                    if !AppCapabilities.isSandboxed {
+                        Button(updates.checking ? "正在检查更新…" : "检查更新…") { updates.check() }
+                            .disabled(updates.checking)
+                            .help("仅点击时查询 GitHub 上的最新正式版，不自动下载安装。")
+                    }
                     Link("更新记录", destination: URL(string: "https://github.com/vzina/PalStats/releases")!)
                     Link("反馈问题", destination: URL(string: "https://github.com/vzina/PalStats/issues")!)
                 }

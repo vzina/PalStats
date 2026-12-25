@@ -66,7 +66,7 @@ final class StatusItemController: NSObject {
 
     // MARK: - 点击分流
 
-    @objc private func handleClick() {
+    @MainActor @objc private func handleClick() {
         guard let event = NSApp.currentEvent else { return }
         if event.type == .rightMouseUp {
             showContextMenu()
@@ -76,7 +76,7 @@ final class StatusItemController: NSObject {
     }
 
     /// 菜单栏应用没有常驻的应用菜单，右键提供关于入口。
-    func makeContextMenu() -> NSMenu {
+    @MainActor func makeContextMenu() -> NSMenu {
         let menu = NSMenu()
         let aboutItem = NSMenuItem(title: "关于 PalStats", action: #selector(openAbout), keyEquivalent: "")
         let settingsItem = NSMenuItem(title: "偏好设置…", action: #selector(openSettings), keyEquivalent: ",")
@@ -84,7 +84,12 @@ final class StatusItemController: NSObject {
         reclaimItem.toolTip = "由 macOS 请求管理员授权，可取消。"
         let quitItem = NSMenuItem(title: "退出 PalStats", action: #selector(quit), keyEquivalent: "q")
         // 沙盒限制：沙盒版禁止执行 purge → 「释放缓存」整体不出现（能力差异见 AppCapabilities）
-        var items: [NSMenuItem] = [aboutItem, settingsItem]
+        var items: [NSMenuItem] = [aboutItem]
+        if !AppCapabilities.isSandboxed {
+            let title = UpdateChecker.shared.checking ? "正在检查更新…" : "检查更新…"
+            items.append(NSMenuItem(title: title, action: #selector(checkUpdates), keyEquivalent: ""))
+        }
+        items.append(settingsItem)
         if AppCapabilities.canReleaseCache { items.append(reclaimItem) }
         items.append(quitItem)
         for item in items {
@@ -95,7 +100,9 @@ final class StatusItemController: NSObject {
         return menu
     }
 
-    private func showContextMenu() {
+    @MainActor @objc private func checkUpdates() { UpdateChecker.shared.check() }
+
+    @MainActor private func showContextMenu() {
         let menu = makeContextMenu()
         // 临时挂菜单触发系统右键行为，展示后立即摘除，恢复左键弹面板能力
         statusItem.menu = menu
