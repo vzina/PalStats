@@ -20,13 +20,13 @@ enum MetricID: String, CaseIterable, Codable, Identifiable, Hashable {
     /// 设置页/菜单栏显示名
     var displayName: String {
         switch self {
-        case .cpu: return "CPU 总负载"
-        case .cores: return "P/E 核负载"
-        case .memory: return "内存"
-        case .network: return "网络"
-        case .disk: return "磁盘"
-        case .temperature: return "CPU 温度"
-        case .fan: return "风扇"
+        case .cpu: return L("CPU 总负载", "CPU Load")
+        case .cores: return L("P/E 核负载", "P/E Core Load")
+        case .memory: return L("内存", "Memory")
+        case .network: return L("网络", "Network")
+        case .disk: return L("磁盘", "Disk")
+        case .temperature: return L("CPU 温度", "CPU Temp")
+        case .fan: return L("风扇", "Fan")
         }
     }
 

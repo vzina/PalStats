@@ -59,6 +59,7 @@ for product in PalStats palstats-helper; do
 done
 cp Resources/Info.plist "$APP/Contents/Info.plist"
 cp Resources/AppIcon.icns "$APP/Contents/Resources/"
+cp -R Resources/*.lproj "$APP/Contents/Resources/"
 printf 'APPL????' > "$APP/Contents/PkgInfo"
 chmod +x "$APP/Contents/MacOS/PalStats" "$APP/Contents/MacOS/palstats-helper"
 

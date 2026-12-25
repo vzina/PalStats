@@ -8,7 +8,7 @@ struct QuickActionsView: View {
         HStack {
             Spacer()
             Button(action: Self.openActivityMonitor) {
-                Label("打开活动监视器", systemImage: "arrow.up.right.square")
+                Label(L("打开活动监视器", "Open Activity Monitor"), systemImage: "arrow.up.right.square")
             }.buttonStyle(.link).font(.system(size: 12))
         }
     }

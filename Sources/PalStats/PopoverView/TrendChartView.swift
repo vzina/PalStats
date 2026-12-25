@@ -65,13 +65,13 @@ struct TrendChartView: View {
                 Text(title)
                     .font(.system(size: 12))
                     .foregroundStyle(.secondary)
-                    .help(title)
+                    .minimumScaleFactor(0.8).help(title)
                 Spacer(minLength: 0)
                 if let point {
                     Text(point.time, format: .dateTime.hour().minute().second())
                         .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
                 }
-                Text(point.map { formatter($0.value) } ?? (cursor == nil ? currentValue : "无采样"))
+                Text(point.map { formatter($0.value) } ?? (cursor == nil ? currentValue : L("无采样", "No sample")))
                     .font(.system(size: 12, weight: .semibold).monospacedDigit())
                     .layoutPriority(1)
             }

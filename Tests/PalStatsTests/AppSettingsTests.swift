@@ -47,9 +47,21 @@ final class AppSettingsTests: XCTestCase {
         XCTAssertFalse(saved.alertsMasterEnabled)
     }
 
+    func testLocalizedStylesKeepPersistedIdentifiers() {
+        suite.set(["disk", "memory"], forKey: SettingsKeys.metricOrder)
+        suite.set(["disk", "memory"], forKey: SettingsKeys.enabledMetrics)
+        suite.set("pieFree", forKey: SettingsKeys.diskStyle)
+        let saved = AppSettings(defaults: suite)
+        XCTAssertEqual(saved.visibleMetrics, [.disk, .memory])
+        XCTAssertEqual(saved.diskStyle.title, L("饼图 + 剩余空间", "Pie Chart + Free Space"))
+        XCTAssertEqual(saved.visibleMetrics.map(\.displayName), [L("磁盘", "Disk"), L("内存", "Memory")])
+        saved.diskStyle = .percent
+        XCTAssertEqual(suite.string(forKey: SettingsKeys.diskStyle), "percent")
+    }
+
     func testWindowLabel() {
-        XCTAssertEqual(Format.window(150), "2 分钟 30 秒")
-        XCTAssertEqual(Format.window(300), "5 分钟")
+        XCTAssertEqual(Format.window(150), L("2 分钟 30 秒", "2 min 30 sec"))
+        XCTAssertEqual(Format.window(300), L("5 分钟", "5 min"))
     }
 
     func testShowPECoresDefaultOff() {

@@ -16,7 +16,7 @@ struct PalStatsApp: App {
             EmptyView()
         }.commands {
             CommandGroup(replacing: .appSettings) {
-                Button("偏好设置…") { SettingsWindowController.shared.present() }
+                Button(L("偏好设置…", "Settings…")) { SettingsWindowController.shared.present() }
                     .keyboardShortcut(",", modifiers: .command)
             }
         }

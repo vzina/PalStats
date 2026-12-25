@@ -5,11 +5,11 @@ enum CombinedStyle: String, CaseIterable {
 
     var title: String {
         switch self {
-        case .separate: return "独立显示"
-        case .pieRing: return "外环 + 内饼图"
-        case .rings: return "双层圆环"
-        case .halves: return "左右半圆"
-        case .classicMemory: return "经典四色内存"
+        case .separate: return L("独立显示", "Separate")
+        case .pieRing: return L("外环 + 内饼图", "Ring + Pie")
+        case .rings: return L("双层圆环", "Dual Rings")
+        case .halves: return L("左右半圆", "Split Circle")
+        case .classicMemory: return L("经典四色内存", "Classic Memory")
         }
     }
 }

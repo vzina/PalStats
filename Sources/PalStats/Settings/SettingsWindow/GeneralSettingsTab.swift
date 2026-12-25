@@ -11,43 +11,50 @@ struct GeneralSettingsTab: View {
     var body: some View {
         Form {
             Section {
-                Toggle("开机自启", isOn: launchAtLoginBinding)
-                Picker("刷新频率", selection: Binding(get: { settings.refreshTier }, set: settings.setRefreshTier)) {
+                Toggle(L("开机自启", "Open at login"), isOn: launchAtLoginBinding)
+                Picker(L("刷新频率", "Refresh rate"), selection: Binding(get: { settings.refreshTier }, set: settings.setRefreshTier)) {
                     ForEach(MonitorEngine.Tier.allCases, id: \.self) { tier in
                         Text(tier.label).tag(tier)
                     }
-                }.help("刷新越频繁，耗电越高。")
+                }.help(L("刷新越频繁，耗电越高。", "More frequent updates use more power."))
             }
             PanelSettingsSection()
             Section {
-                DisclosureGroup("权限与辅助工具") {
+                DisclosureGroup(L("权限与辅助工具", "Permissions and Helper Tool")) {
                     VStack(alignment: .leading, spacing: 10) {
-                        permissionLine("基础监控", "统计数据只保存在本机，无需额外授权。")
-                        permissionLine("通知", "首次开启告警时请求授权。拒绝后，菜单栏仍会标红。")
+                        permissionLine(L("基础监控", "Monitoring"), L("统计数据只保存在本机，无需额外授权。",
+                            "Statistics stay on this Mac. No additional permissions are needed."))
+                        permissionLine(L("通知", "Notifications"), L("首次开启告警时请求授权。拒绝后，菜单栏仍会标红。",
+                            "PalStats asks for permission when you first enable alerts. If you decline, menu bar readings still turn red."))
                         if AppCapabilities.isSandboxed {
-                            permissionLine("沙盒限制", "不读取温度和风扇，不释放文件缓存，进程列表只读。")
+                            permissionLine(L("沙盒限制", "Sandbox limits"), L("不读取温度和风扇，不释放文件缓存，进程列表只读。",
+                                "PalStats can’t read temperatures or fan speeds, or clear the file cache. The process list is read-only."))
                         } else {
-                            permissionLine("温度与风扇", "随附的辅助工具只读取传感器，不控制风扇。无法读取时自动隐藏。")
-                            permissionLine("退出应用", "只请求当前用户的普通应用正常退出，不强制终止受保护的系统进程。")
-                            permissionLine("文件缓存", "手动释放时由系统请求管理员授权，可取消。不保存密码，不回收 App 内存，不保证提速。")
+                            permissionLine(L("温度与风扇", "Sensors and fans"), L("随附的辅助工具只读取传感器，不控制风扇。无法读取时自动隐藏。",
+                                "The included helper reads sensors but never controls fans. Unavailable readings are hidden."))
+                            permissionLine(L("退出应用", "Quitting apps"), L("只请求当前用户的普通应用正常退出，不强制终止受保护的系统进程。",
+                                "PalStats only asks your apps to quit normally. It never force quits protected system processes."))
+                            permissionLine(L("文件缓存", "File cache"), L("手动释放时由系统请求管理员授权，可取消。不保存密码，不回收 App 内存，不保证提速。",
+                                "When you clear the file cache manually, macOS asks for administrator access. You can cancel. PalStats doesn’t save your password. Clearing the cache doesn’t free app memory or guarantee better performance."))
                         }
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .multilineTextAlignment(.leading).padding(.vertical, 6)
                 }
             }
-            Section("关于 PalStats") {
-                LabeledContent("当前版本") {
+            Section(L("关于 PalStats", "About PalStats")) {
+                LabeledContent(L("当前版本", "Current version")) {
                     Text(AppVersion.current.label).monospacedDigit().textSelection(.enabled)
                 }
                 HStack(spacing: 18) {
                     if !AppCapabilities.isSandboxed {
-                        Button(updates.checking ? "正在检查更新…" : "检查更新…") { updates.check() }
+                        Button(updates.checking ? L("正在检查更新…", "Checking for Updates…") : L("检查更新…", "Check for Updates…")) { updates.check() }
                             .disabled(updates.checking)
-                            .help("仅点击时查询 GitHub 上的最新正式版，不自动下载安装。")
+                            .help(L("仅点击时查询 GitHub 上的最新正式版，不自动下载安装。",
+                                    "Checks GitHub for the latest release only when you click. Nothing is downloaded or installed automatically."))
                     }
-                    Link("更新记录", destination: URL(string: "https://github.com/vzina/PalStats/releases")!)
-                    Link("反馈问题", destination: URL(string: "https://github.com/vzina/PalStats/issues")!)
+                    Link(L("更新记录", "Release Notes"), destination: URL(string: "https://github.com/vzina/PalStats/releases")!)
+                    Link(L("反馈问题", "Report an Issue"), destination: URL(string: "https://github.com/vzina/PalStats/issues")!)
                 }
             }
         }
@@ -57,7 +64,8 @@ struct GeneralSettingsTab: View {
 
     private func permissionLine(_ title: String, _ detail: String) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 10) {
-            Text(title).font(.system(size: 12, weight: .medium)).frame(width: 68, alignment: .leading)
+            Text(title).font(.system(size: 12, weight: .medium))
+                .frame(width: AppLanguage.isChinese ? 68 : 112, alignment: .leading)
             Text(detail).font(.system(size: 12)).foregroundStyle(.secondary)
                 .frame(maxWidth: .infinity, alignment: .leading).fixedSize(horizontal: false, vertical: true)
         }.accessibilityElement(children: .combine)

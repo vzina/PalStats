@@ -18,7 +18,7 @@ struct DetailPanelView: View {
                 Text("PalStats").font(.headline)
                 Spacer()
                 if let memory = model.snapshot.memory {
-                    Text("内存已用 \(Format.percent(memory.usedPercent))")
+                    Text(L("内存已用 \(Format.percent(memory.usedPercent))", "Memory Used: \(Format.percent(memory.usedPercent))"))
                         .font(.system(size: 12, weight: .medium).monospacedDigit())
                 }
             }.padding(.horizontal, 14).padding(.vertical, 7)
@@ -59,11 +59,11 @@ private struct DiskSpaceView: View {
     var body: some View {
         VStack(spacing: 4) {
             HStack {
-                Label("系统盘", systemImage: "internaldrive").fontWeight(.medium)
+                Label(L("系统盘", "Startup Disk"), systemImage: "internaldrive").fontWeight(.medium)
                 Spacer()
-                if space.level != .normal { Text("空间" + space.level.title).foregroundStyle(color) }
-                Text("可用 " + Format.diskBytes(space.available)).fontWeight(.semibold)
-            }
+                if space.level != .normal { Text(L("空间", "") + space.level.title).foregroundStyle(color) }
+                Text(L("可用 ", "Free: ") + Format.diskBytes(space.available)).fontWeight(.semibold)
+            }.lineLimit(1).minimumScaleFactor(0.85)
             GeometryReader { proxy in
                 ZStack(alignment: .leading) {
                     Capsule().fill(Color.secondary.opacity(0.18))
@@ -71,12 +71,12 @@ private struct DiskSpaceView: View {
                 }
             }.frame(height: 5)
             HStack {
-                Text("已用 \(Format.diskBytes(space.used)) · \(Format.percent(space.usedPercent))")
+                Text(L("已用 \(Format.diskBytes(space.used)) · \(Format.percent(space.usedPercent))", "\(Format.diskBytes(space.used)) used · \(Format.percent(space.usedPercent))"))
                 Spacer()
-                Text("共 " + Format.diskBytes(space.total))
+                Text(L("共 ", "Total: ") + Format.diskBytes(space.total))
             }.foregroundStyle(.secondary)
         }.font(.system(size: 12).monospacedDigit()).accessibilityElement(children: .combine)
-            .help("按启动盘数据卷统计，不额外计入可清除空间。")
+            .help(L("按启动盘数据卷统计，不额外计入可清除空间。", "Based on the startup disk’s data volume. Free space excludes additional purgeable space."))
     }
 }
 
@@ -90,7 +90,18 @@ private struct ResourceOverview: View {
         let marker: String
         let value: String
         var ceiling: Double? = nil
-        var title: String { id.rawValue }
+        var title: String {
+            switch id {
+            case .cpu: return id.rawValue
+            case .memory: return L(id.rawValue, "Memory")
+            case .download: return L(id.rawValue, "Download")
+            case .upload: return L(id.rawValue, "Upload")
+            case .read: return L(id.rawValue, "Disk Read")
+            case .write: return L(id.rawValue, "Disk Write")
+            case .temperature: return L(id.rawValue, "Temperature")
+            case .fan: return L(id.rawValue, "Fan Speed")
+            }
+        }
 
         func format(_ value: Double) -> String {
             switch id {
@@ -109,7 +120,7 @@ private struct ResourceOverview: View {
             list.append(Reading(id: .cpu, marker: "CPU", value: Format.percent(cpu.overallPercent), ceiling: 100))
         }
         if let memory = sample.memory {
-            list.append(Reading(id: .memory, marker: "内存", value: Format.percent(memory.usedPercent), ceiling: 100))
+            list.append(Reading(id: .memory, marker: L("内存", "RAM"), value: Format.percent(memory.usedPercent), ceiling: 100))
         }
         if let net = sample.network {
             list.append(Reading(id: .download, marker: "↓", value: Format.bytesPerSecond(net.rxBytesPerSec)))
@@ -120,10 +131,10 @@ private struct ResourceOverview: View {
             list.append(Reading(id: .write, marker: "W", value: Format.bytesPerSecond(disk.writeBytesPerSec)))
         }
         if let cpu = sample.sensors.cpuTemperature {
-            list.append(Reading(id: .temperature, marker: "温度", value: String(format: "%.1f°C", cpu.value), ceiling: 120))
+            list.append(Reading(id: .temperature, marker: L("温度", "Temp"), value: String(format: "%.1f°C", cpu.value), ceiling: 120))
         }
         if let fan = sample.sensors.fastestFan {
-            list.append(Reading(id: .fan, marker: "风扇", value: "\(Int(fan.value)) RPM"))
+            list.append(Reading(id: .fan, marker: L("风扇", "Fan"), value: "\(Int(fan.value)) RPM"))
         }
         return list
     }
@@ -146,7 +157,7 @@ private struct ResourceOverview: View {
                         .background(current.id == item.id ? Color.accentColor.opacity(0.16) : .clear,
                                     in: RoundedRectangle(cornerRadius: 4))
                         .contentShape(Rectangle())
-                    }.buttonStyle(.plain).help("查看\(item.title)趋势")
+                    }.buttonStyle(.plain).help(L("查看\(item.title)趋势", "Show trend: \(item.title)"))
                         .accessibilityLabel("\(item.title) \(item.value)")
                         .accessibilityAddTraits(current.id == item.id ? .isSelected : [])
                 }
@@ -161,17 +172,17 @@ private struct ResourceOverview: View {
                             performance: labels.caption(.performance, count: pc, percent: p), labels: labels)
                     .foregroundStyle(.secondary)
             }
-            TrendChartView(title: "\(current.title) · 最近 \(Format.window(settings.trendDurationSeconds))",
+            TrendChartView(title: L("\(current.title) · 最近 \(Format.window(settings.trendDurationSeconds))", "\(current.title) · Last \(Format.window(settings.trendDurationSeconds))"),
                            points: model.points, window: TimeInterval(settings.trendDurationSeconds),
                            currentValue: current.value, yMax: current.ceiling, formatter: current.format)
             if current.id == .download || current.id == .upload {
                 let totals = model.snapshot.traffic
                 HStack {
-                    Text("今日运行期间")
+                    Text(L("今日运行期间", "Tracked today"))
                     Spacer()
                     Text("↓ \(Format.bytes(totals.download))   ↑ \(Format.bytes(totals.upload))")
                 }.font(.caption.monospacedDigit()).foregroundStyle(.secondary)
-                    .help("仅统计 PalStats 今日运行期间的有效网络增量，不含离线时段。")
+                    .help(L("仅统计 PalStats 今日运行期间的有效网络增量，不含离线时段。", "Only includes traffic measured while PalStats was running today, excluding offline periods."))
             }
         }
     }

@@ -20,14 +20,14 @@ enum StripMarker: String {
     case download, upload, read, write, temperature, fan, performance, efficiency
     var title: String {
         switch self {
-        case .download: return "下载"
-        case .upload: return "上传"
-        case .read: return "读取"
-        case .write: return "写入"
-        case .temperature: return "温度"
-        case .fan: return "风扇"
-        case .performance: return "性能核"
-        case .efficiency: return "能效核"
+        case .download: return L("下载", "Download")
+        case .upload: return L("上传", "Upload")
+        case .read: return L("读取", "Read")
+        case .write: return L("写入", "Write")
+        case .temperature: return L("温度", "Temperature")
+        case .fan: return L("风扇", "Fan")
+        case .performance: return L("性能核", "Performance")
+        case .efficiency: return L("能效核", "Efficiency")
         }
     }
     var color: NSColor {

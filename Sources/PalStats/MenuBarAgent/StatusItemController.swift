@@ -78,15 +78,16 @@ final class StatusItemController: NSObject {
     /// 菜单栏应用没有常驻的应用菜单，右键提供关于入口。
     @MainActor func makeContextMenu() -> NSMenu {
         let menu = NSMenu()
-        let aboutItem = NSMenuItem(title: "关于 PalStats", action: #selector(openAbout), keyEquivalent: "")
-        let settingsItem = NSMenuItem(title: "偏好设置…", action: #selector(openSettings), keyEquivalent: ",")
-        let reclaimItem = NSMenuItem(title: "释放文件缓存…", action: #selector(releaseCache), keyEquivalent: "")
-        reclaimItem.toolTip = "由 macOS 请求管理员授权，可取消。"
-        let quitItem = NSMenuItem(title: "退出 PalStats", action: #selector(quit), keyEquivalent: "q")
+        let aboutItem = NSMenuItem(title: L("关于 PalStats", "About PalStats"), action: #selector(openAbout), keyEquivalent: "")
+        let settingsItem = NSMenuItem(title: L("偏好设置…", "Settings…"), action: #selector(openSettings), keyEquivalent: ",")
+        let reclaimItem = NSMenuItem(title: L("释放文件缓存…", "Clear File Cache…"), action: #selector(releaseCache), keyEquivalent: "")
+        reclaimItem.toolTip = L("由 macOS 请求管理员授权，可取消。", "macOS will ask for administrator approval. You can cancel.")
+        let quitItem = NSMenuItem(title: L("退出 PalStats", "Quit PalStats"), action: #selector(quit), keyEquivalent: "q")
         // 沙盒限制：沙盒版禁止执行 purge → 「释放缓存」整体不出现（能力差异见 AppCapabilities）
         var items: [NSMenuItem] = [aboutItem]
         if !AppCapabilities.isSandboxed {
-            let title = UpdateChecker.shared.checking ? "正在检查更新…" : "检查更新…"
+            let title = UpdateChecker.shared.checking
+                ? L("正在检查更新…", "Checking for Updates…") : L("检查更新…", "Check for Updates…")
             items.append(NSMenuItem(title: title, action: #selector(checkUpdates), keyEquivalent: ""))
         }
         items.append(settingsItem)
@@ -128,7 +129,8 @@ final class StatusItemController: NSObject {
             guard result != .cancelled else { return }
             let alert = NSAlert()
             alert.messageText = result.message
-            alert.informativeText = "macOS 自动管理内存。此操作不回收 App 内存，不保证提速。"
+            alert.informativeText = L("macOS 自动管理内存。此操作不回收 App 内存，不保证提速。",
+                                      "macOS manages memory automatically. Clearing the cache won’t free app memory and may not improve performance.")
             alert.runModal()
         }
     }
@@ -267,7 +269,7 @@ final class StatusItemController: NSObject {
             lastAppearance = appearance.name
         }
         var summary = visible.compactMap { text(for: $0, compact: false, tooltip: true) }.joined(separator: "\n")
-        if alerts.diskActive { summary += "\n系统盘剩余空间低于告警阈值" }
+        if alerts.diskActive { summary += L("\n系统盘剩余空间低于告警阈值", "\nFree space on the startup disk is below the alert threshold.") }
         let hint = summary.isEmpty ? "PalStats" : summary
         if button.toolTip != hint {
             button.toolTip = hint
@@ -281,11 +283,13 @@ final class StatusItemController: NSObject {
         switch metric {
         case .cores:
             guard let cpu = snapshot.cpu, let p = cpu.pClusterPercent, let e = cpu.eClusterPercent else { return nil }
-            return String(format: "性能核 %.0f%% · 能效核 %.0f%%", p, e)
+            return String(format: L("性能核 %.0f%% · 能效核 %.0f%%", "P-cores %.0f%% · E-cores %.0f%%"), p, e)
         case .cpu:
             guard let cpu = snapshot.cpu else { return nil }
             if tooltip, !cpu.cores.isEmpty {
-                return "CPU \(Format.percent(cpu.overallPercent)) · 用户 \(Format.percent(cpu.userPercent)) · 系统 \(Format.percent(cpu.systemPercent)) · 空闲 \(Format.percent(max(0, 100 - cpu.overallPercent)))"
+                return "CPU \(Format.percent(cpu.overallPercent)) · \(L("用户", "User")) \(Format.percent(cpu.userPercent))"
+                    + " · \(L("系统", "System")) \(Format.percent(cpu.systemPercent))"
+                    + " · \(L("空闲", "Idle")) \(Format.percent(max(0, 100 - cpu.overallPercent)))"
             }
             return compact
                 ? String(format: "C%.0f%%", cpu.overallPercent)
@@ -297,21 +301,22 @@ final class StatusItemController: NSObject {
                 : String(format: "MEM %.0f%%", memory.usedPercent)
         case .network:
             guard let network = snapshot.network else { return nil }
-            return "下载 \(Format.bytesPerSecond(network.rxBytesPerSec)) · 上传 \(Format.bytesPerSecond(network.txBytesPerSec))"
+            return "\(L("下载", "Download")) \(Format.bytesPerSecond(network.rxBytesPerSec)) · \(L("上传", "Upload")) \(Format.bytesPerSecond(network.txBytesPerSec))"
         case .disk:
             if settings.diskStyle != .speed {
                 guard let space = snapshot.diskSpace else { return nil }
-                return "系统盘 · 已用 \(Format.percent(space.usedPercent)) · 可用 \(Format.diskBytes(space.available)) / 共 \(Format.diskBytes(space.total))"
+                return "\(L("系统盘", "Startup Disk")) · \(L("已用", "Used")) \(Format.percent(space.usedPercent))"
+                    + " · \(L("可用", "Available")) \(Format.diskBytes(space.available)) / \(L("共", "Total")) \(Format.diskBytes(space.total))"
             }
             guard let disk = snapshot.disk else { return nil }
-            return "读取 \(Format.bytesPerSecond(disk.readBytesPerSec)) · 写入 \(Format.bytesPerSecond(disk.writeBytesPerSec))"
+            return "\(L("读取", "Read")) \(Format.bytesPerSecond(disk.readBytesPerSec)) · \(L("写入", "Write")) \(Format.bytesPerSecond(disk.writeBytesPerSec))"
         case .temperature:
             // 无传感器数据（Helper 缺失/读取失败）→ nil → 自动隐藏
             guard let cpu = snapshot.sensors.cpuTemperature else { return nil }
             return String(format: compact ? "%.0f°" : "CPU %.0f°C", cpu.value)
         case .fan:
             guard let fan = snapshot.sensors.fastestFan else { return nil }
-            let label = snapshot.sensors.fans.count > 1 ? "风扇最高转速" : "风扇"
+            let label = snapshot.sensors.fans.count > 1 ? L("风扇最高转速", "Fastest Fan") : L("风扇", "Fan")
             return "\(label) \(Int(fan.value.rounded())) RPM"
         }
     }

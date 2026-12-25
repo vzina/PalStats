@@ -31,7 +31,7 @@ final class ReleaseCheckTests: XCTestCase {
     func testCheckMenuDoesNotStartRequest() throws {
         _ = NSApplication.shared
         let controller = StatusItemController(engine: MonitorEngine(), settings: .shared)
-        let item = try XCTUnwrap(controller.makeContextMenu().item(withTitle: "检查更新…"))
+        let item = try XCTUnwrap(controller.makeContextMenu().item(withTitle: L("检查更新…", "Check for Updates…")))
         XCTAssertNotNil(item.action)
         XCTAssertFalse(UpdateChecker.shared.checking)
     }

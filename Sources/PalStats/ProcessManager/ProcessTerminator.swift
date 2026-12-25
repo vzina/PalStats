@@ -50,7 +50,8 @@ final class ProcessTerminator {
             if app.terminate() {
                 completion(.requested)
             } else {
-                completion(app.isTerminated ? .notFound : .failed("应用未接受退出请求或受系统保护。"))
+                completion(app.isTerminated ? .notFound : .failed(L("应用未接受退出请求或受系统保护。",
+                                                                   "The app declined the quit request or is protected by macOS.")))
             }
         }
     }

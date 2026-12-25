@@ -3,7 +3,10 @@ import AppKit
 /// 菜单栏和详情共用同一图例。按参考图从顶部顺时针依次为红、黄、蓝、绿。
 enum MemoryPie {
     static let keys = ["memory.free", "memory.cache", "memory.applications", "memory.wired"]
-    static let titles = ["空闲", "文件缓存 ≈", "App 与其他 ≈", "固定内存"]
+    static var titles: [String] {
+        [L("空闲", "Free"), L("文件缓存 ≈", "File Cache ≈"),
+         L("App 与其他 ≈", "Apps & Other ≈"), L("固定内存", "Wired")]
+    }
     static let colors: [NSColor] = [
         NSColor(srgbRed: 56/255, green: 181/255, blue: 137/255, alpha: 1),  // 薄荷绿
         NSColor(srgbRed: 81/255, green: 128/255, blue: 229/255, alpha: 1),  // 湖蓝

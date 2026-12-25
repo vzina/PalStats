@@ -9,7 +9,7 @@ final class SettingsWindowController: NSWindowController {
     private init() {
         let window = NSWindow(contentViewController: NSHostingController(rootView: SettingsView()))
         window.styleMask = [.titled, .closable, .miniaturizable]
-        window.title = "PalStats 偏好设置"
+        window.title = L("PalStats 偏好设置", "PalStats Settings")
         window.isReleasedWhenClosed = false
         window.collectionBehavior = [.moveToActiveSpace, .fullScreenAuxiliary]
         window.center()

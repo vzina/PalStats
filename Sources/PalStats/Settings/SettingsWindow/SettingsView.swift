@@ -5,13 +5,13 @@ struct SettingsView: View {
     var body: some View {
         TabView {
             MenuBarSettingsTab()
-                .tabItem { Label("菜单栏", systemImage: "menubar.rectangle") }
+                .tabItem { Label(L("菜单栏", "Menu Bar"), systemImage: "menubar.rectangle") }
             AlertsSettingsTab()
-                .tabItem { Label("告警", systemImage: "bell") }
+                .tabItem { Label(L("告警", "Alerts"), systemImage: "bell") }
             GeneralSettingsTab()
-                .tabItem { Label("通用", systemImage: "gearshape") }
+                .tabItem { Label(L("通用", "General"), systemImage: "gearshape") }
         }
         // 窗口尺寸克制：单屏分组，不做复杂仪表盘
-        .frame(width: 472, height: 400)
+        .frame(width: AppLanguage.isChinese ? 472 : 560, height: 400)
     }
 }

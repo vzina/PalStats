@@ -23,23 +23,23 @@ struct MemoryDetailView: View {
             }.font(.system(size: 12))
             VStack(spacing: 3) {
                 Image(nsImage: MemoryPie.image(breakdown, diameter: 65, palette: palette)).accessibilityHidden(true)
-                Text("共 \(Format.bytes(memory.totalBytes))").font(.caption.monospacedDigit())
-            }.frame(width: 94)
+                Text(L("共 \(Format.bytes(memory.totalBytes))", "\(Format.bytes(memory.totalBytes)) total")).font(.caption.monospacedDigit())
+            }.lineLimit(1).minimumScaleFactor(0.85).frame(width: 94)
         }
         HStack {
-            Text("其中压缩 \(Format.bytes(memory.compressedBytes))")
-                .help("压缩器实际占用，已包含在 App 与其他中。")
+            Text(L("其中压缩 \(Format.bytes(memory.compressedBytes))", "Compressed: \(Format.bytes(memory.compressedBytes))"))
+                .help(L("压缩器实际占用，已包含在 App 与其他中。", "Actual memory used by the compressor, already included in App & Other."))
             Spacer()
-            Text("交换已用 \(Format.bytes(memory.swapUsedBytes))")
-                .help("交换空间总量：\(Format.bytes(memory.swapTotalBytes))，不计入物理内存。")
+            Text(L("交换已用 \(Format.bytes(memory.swapUsedBytes))", "Swap Used: \(Format.bytes(memory.swapUsedBytes))"))
+                .help(L("交换空间总量：\(Format.bytes(memory.swapTotalBytes))，不计入物理内存。", "Total swap: \(Format.bytes(memory.swapTotalBytes)). Not counted as physical memory."))
         }.font(.caption.monospacedDigit()).foregroundStyle(.secondary)
         if let pressure {
             HStack(spacing: 5) {
-                Text("内存压力").foregroundStyle(.secondary)
+                Text(L("内存压力", "Memory Pressure")).foregroundStyle(.secondary)
                 switch pressure {
-                case .normal: Label("正常", systemImage: "checkmark.circle.fill").foregroundStyle(.green)
-                case .warning: Label("警告", systemImage: "exclamationmark.triangle.fill").foregroundStyle(.orange)
-                case .critical: Label("严重", systemImage: "exclamationmark.octagon.fill").foregroundStyle(.red)
+                case .normal: Label(L("正常", "Normal"), systemImage: "checkmark.circle.fill").foregroundStyle(.green)
+                case .warning: Label(L("警告", "Warning"), systemImage: "exclamationmark.triangle.fill").foregroundStyle(.orange)
+                case .critical: Label(L("严重", "Critical"), systemImage: "exclamationmark.octagon.fill").foregroundStyle(.red)
                 }
             }.font(.caption).accessibilityElement(children: .combine)
         }
@@ -54,7 +54,7 @@ struct CacheActionView: View {
         VStack(alignment: .leading, spacing: 4) {
             HStack {
                 if AppCapabilities.canReleaseCache {
-                    Button(reclaiming ? "正在处理…" : "释放文件缓存…") {
+                    Button(reclaiming ? L("正在处理…", "Working…") : L("释放文件缓存…", "Clear File Cache…")) {
                         reclaiming = true
                         message = nil
                         CacheReclaimer.shared.reclaim(.manual) { result in
@@ -66,9 +66,9 @@ struct CacheActionView: View {
                 QuickActionsView()
             }
             if AppCapabilities.canReleaseCache {
-                Text(message ?? "点击后由 macOS 请求管理员授权，可取消。")
-                    .font(.caption).foregroundStyle(.secondary).lineLimit(1)
-                Text("系统按需管理缓存，不回收 App 内存，不保证提速。")
+                Text(message ?? L("点击后由 macOS 请求管理员授权，可取消。", "macOS will ask for admin approval. You can cancel."))
+                    .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                Text(L("系统按需管理缓存，不回收 App 内存，不保证提速。", "macOS manages the cache. Clearing it won’t free app memory and may not improve performance."))
                     .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
         }

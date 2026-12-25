@@ -13,67 +13,71 @@ struct AlertsSettingsTab: View {
     var body: some View {
         Form {
             Section {
-                Toggle("启用指标告警", isOn: masterBinding)
-                Text("连续 3 次越限时菜单栏标红，获授权后发送一次通知。")
+                Toggle(L("启用指标告警", "Enable metric alerts"), isOn: masterBinding)
+                Text(L("连续 3 次越限时菜单栏标红，获授权后发送一次通知。",
+                       "After 3 consecutive readings outside the limit, the menu bar reading turns red and PalStats sends one notification if allowed."))
                     .font(.caption).foregroundStyle(.secondary)
                 if settings.alertsMasterEnabled && notificationDenied {
-                    Text("未获得通知权限。可在系统设置 → 通知中允许 PalStats。")
+                    Text(L("未获得通知权限。可在系统设置 → 通知中允许 PalStats。",
+                           "Notifications are off. Allow notifications for PalStats in System Settings → Notifications."))
                         .font(.caption).foregroundStyle(.secondary)
                 }
             }
 
             if settings.alertsMasterEnabled {
             Section {
-                Toggle("CPU 负载告警", isOn: cpuEnabledBinding)
+                Toggle(L("CPU 负载告警", "CPU load alert"), isOn: cpuEnabledBinding)
                 if settings.cpuAlertEnabled {
                     thresholdSlider(
-                        label: "CPU 阈值",
+                        label: L("CPU 阈值", "CPU threshold"),
                         value: bindingForCPUThreshold,
                         range: 50...100,
                         suffix: "%")
                 }
 
-                Toggle("内存占用告警", isOn: memoryEnabledBinding)
+                Toggle(L("内存占用告警", "Memory usage alert"), isOn: memoryEnabledBinding)
                 if settings.memoryAlertEnabled {
                     thresholdSlider(
-                        label: "内存阈值",
+                        label: L("内存阈值", "Memory threshold"),
                         value: bindingForMemoryThreshold,
                         range: 50...99,
                         suffix: "%")
                 }
 
                 if AppCapabilities.canRunHelper {
-                    Toggle("CPU 温度告警", isOn: temperatureEnabledBinding)
+                    Toggle(L("CPU 温度告警", "CPU temperature alert"), isOn: temperatureEnabledBinding)
                 }
                 if AppCapabilities.canRunHelper && settings.temperatureAlertEnabled {
                     thresholdSlider(
-                        label: "温度阈值",
+                        label: L("温度阈值", "Temperature threshold"),
                         value: bindingForTemperatureThreshold,
                         range: 60...100,
                         suffix: "°C")
-                    Text("通常每 15 秒读取一次，节能时为 30 秒，无数据时跳过。")
+                    Text(L("通常每 15 秒读取一次，节能时为 30 秒，无数据时跳过。",
+                           "Checked every 15 seconds, or every 30 seconds when saving power. Missing readings are skipped."))
                         .font(.caption2)
                         .foregroundStyle(.tertiary)
                 }
 
-                Toggle("系统盘剩余空间告警", isOn: $settings.diskAlertEnabled)
+                Toggle(L("系统盘剩余空间告警", "Low space alert for the startup disk"), isOn: $settings.diskAlertEnabled)
                 if settings.diskAlertEnabled {
                     HStack {
-                        Text("可用空间低于")
+                        Text(L("可用空间低于", "Free space below"))
                         Spacer()
                         Stepper("\(settings.diskAlertValue)", value: $settings.diskAlertValue,
                                 in: 1...(settings.diskAlertUnit == .percent ? 99 : 1000))
                             .monospacedDigit().fixedSize()
-                        Picker("单位", selection: $settings.diskAlertUnit) {
+                        Picker(L("单位", "Unit"), selection: $settings.diskAlertUnit) {
                             Text("%").tag(DiskAlertThreshold.Unit.percent)
                             Text("GB").tag(DiskAlertThreshold.Unit.gigabytes)
                         }.labelsHidden().pickerStyle(.segmented).frame(width: 90)
                     }
-                    Text("通常每分钟检查一次，只计算新的容量读数。")
+                    Text(L("通常每分钟检查一次，只计算新的容量读数。",
+                           "Typically checked once a minute. Only new disk space readings count."))
                         .font(.caption).foregroundStyle(.secondary)
                 }
             } header: {
-                Text("指标与阈值")
+                Text(L("指标与阈值", "Metrics and Thresholds"))
             }
             }
             if AppCapabilities.canReleaseCache { MemoryActionSection() }
@@ -85,7 +89,7 @@ struct AlertsSettingsTab: View {
     private func thresholdSlider(label: String, value: Binding<Double>,
                                  range: ClosedRange<Double>, suffix: String) -> some View {
         HStack {
-            Text(label).font(.caption)
+            Text(label).font(.caption).fixedSize()
             Slider(value: value, in: range, step: 1)
             Text(String(format: "%.0f%@", value.wrappedValue, suffix))
                 .font(.caption.monospacedDigit())

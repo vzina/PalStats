@@ -8,19 +8,19 @@ struct ProcessListView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 8) {
-                sortButton("应用名称", .name)
+                sortButton(L("应用名称", "App Name"), .name)
                 Button(action: model.refresh) { Image(systemName: "arrow.clockwise") }
-                    .buttonStyle(.borderless).disabled(model.isLoading).help("刷新进程列表").accessibilityLabel("刷新进程列表")
+                    .buttonStyle(.borderless).disabled(model.isLoading).help(L("刷新进程列表", "Refresh process list")).accessibilityLabel(L("刷新进程列表", "Refresh process list"))
                 Spacer(minLength: 0)
                 sortButton("CPU", .cpu).frame(width: 52, alignment: .trailing)
-                sortButton("内存", .memory).frame(width: 64, alignment: .trailing)
+                sortButton(L("内存", "Memory"), .memory).frame(width: 64, alignment: .trailing)
             }.padding(.horizontal, 8)
 
             List(selection: $model.selection) {
                 ForEach(model.processes) { item in
                     HStack(spacing: 8) {
                         Text(item.name)
-                            .help("\(item.name) · 主进程 PID \(item.pid)\n已计入 \(item.childCount) 个子进程。内存为各进程占用估算之和。")
+                            .help(L("\(item.name) · 主进程 PID \(item.pid)\n已计入 \(item.childCount) 个子进程。内存为各进程占用估算之和。", "\(item.name) · Main PID \(item.pid)\nChild processes included: \(item.childCount). Memory is the sum of estimated usage across processes."))
                             .lineLimit(1)
                             .truncationMode(.middle)
                         Spacer()
@@ -44,15 +44,15 @@ struct ProcessListView: View {
             HStack {
                 // 沙盒限制：App Store 版禁止 kill 进程 → 列表只读，按钮隐藏（能力差异见 AppCapabilities）
                 if AppCapabilities.canTerminateProcesses {
-                    Button("退出应用…") { model.requestTerminate() }
+                    Button(L("退出应用…", "Quit App…")) { model.requestTerminate() }
                         .controlSize(.small)
                         .disabled(model.selection == nil)
                     Spacer()
-                    Text("含可归属的子进程")
+                    Text(L("含可归属的子进程", "Includes linked child processes"))
                         .font(.caption2)
                         .foregroundStyle(.tertiary)
                 } else {
-                    Text("沙盒版只读，仅统计可读取的进程")
+                    Text(L("沙盒版只读，仅统计可读取的进程", "Sandbox: read-only. Only accessible processes are shown."))
                         .font(.caption2)
                         .foregroundStyle(.tertiary)
                     Spacer()
@@ -71,11 +71,11 @@ struct ProcessListView: View {
         }
         .onDisappear { model.stop() }
         // 二次确认弹窗（产品规格：杀掉前必须二次确认）
-        .alert("退出「\(model.pendingItem?.name ?? "")」？", isPresented: $model.showConfirm) {
-            Button("退出", role: .destructive) { model.terminatePending() }
-            Button("取消", role: .cancel) { model.pendingItem = nil }
+        .alert(L("退出「\(model.pendingItem?.name ?? "")」？", "Quit “\(model.pendingItem?.name ?? "")”?"), isPresented: $model.showConfirm) {
+            Button(L("退出", "Quit"), role: .destructive) { model.terminatePending() }
+            Button(L("取消", "Cancel"), role: .cancel) { model.pendingItem = nil }
         } message: {
-            Text("这会请求整个应用退出，请先保存工作。应用可能提示你确认保存。")
+            Text(L("这会请求整个应用退出，请先保存工作。应用可能提示你确认保存。", "Save your work first. This asks the entire app to quit. The app may prompt you to save changes."))
         }
     }
 
@@ -83,8 +83,8 @@ struct ProcessListView: View {
         let active = model.sortOrder == column
         return Button { model.sort(by: column) } label: {
             ProcessSortLabel(title: title, active: active, ascending: model.ascending)
-        }.buttonStyle(.plain).help("点击按\(title)排序，再次点击反转顺序")
-            .accessibilityValue(active ? (model.ascending ? "升序" : "降序") : "未排序")
+        }.buttonStyle(.plain).help(L("点击按\(title)排序，再次点击反转顺序", "Sort by \(title). Click again to reverse the order."))
+            .accessibilityValue(active ? (model.ascending ? L("升序", "Ascending") : L("降序", "Descending")) : L("未排序", "Unsorted"))
     }
 
     private func cpuText(_ item: ProcessItem) -> String {
@@ -211,7 +211,7 @@ final class ProcessListModel: ObservableObject {
         // 白名单/系统关键进程：直接提示，不弹确认框、不发信号
         if SystemProcessWhitelist.isProtected(
             pid: item.pid, name: item.name, executablePath: item.executablePath) {
-            message = "「\(item.name)」是系统关键进程，受保护，无法结束。"
+            message = L("「\(item.name)」是系统关键进程，受保护，无法结束。", "“\(item.name)” is a critical system process and can’t be quit.")
             return
         }
         pendingItem = item
@@ -226,7 +226,7 @@ final class ProcessListModel: ObservableObject {
             guard let self, let session, self.session === session else { return }
             switch result {
             case .requested:
-                self.message = "已请求「\(item.name)」退出。"
+                self.message = L("已请求「\(item.name)」退出。", "Asked “\(item.name)” to quit.")
                 self.selection = nil
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { [weak self, weak session] in
                     guard let session, self?.session === session else { return }
@@ -234,11 +234,11 @@ final class ProcessListModel: ObservableObject {
                 }
                 return
             case .protectedProcess:
-                self.message = "「\(item.name)」受系统保护，无法结束。"
+                self.message = L("「\(item.name)」受系统保护，无法结束。", "macOS protects “\(item.name)” from being quit.")
             case .notFound:
-                self.message = "无法确认「\(item.name)」仍是原应用，请刷新后重选。"
+                self.message = L("无法确认「\(item.name)」仍是原应用，请刷新后重选。", "Couldn’t verify the identity of “\(item.name)”. Refresh and select it again.")
             case .failed(let reason):
-                self.message = "结束失败：\(reason)"
+                self.message = L("结束失败：\(reason)", "Couldn’t quit: \(reason)")
             }
             self.refresh()
         }

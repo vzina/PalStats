@@ -56,27 +56,30 @@ final class UpdateChecker: ObservableObject {
             do {
                 switch try await ReleaseCheck.latest() {
                 case .available(let number):
-                    alert.messageText = "发现新版本 PalStats \(number)"
-                    alert.informativeText = "当前版本为 \(current)。可前往 GitHub 查看更新说明并下载安装包。"
+                    alert.messageText = L("发现新版本 PalStats \(number)", "PalStats \(number) Is Available")
+                    alert.informativeText = L("当前版本为 \(current)。可前往 GitHub 查看更新说明并下载安装包。",
+                                              "You’re using \(current). Visit GitHub to read the release notes and download the installer.")
                     page = URL(string: "https://github.com/vzina/PalStats/releases/tag/v\(number)")
                 case .current:
-                    alert.messageText = "已是最新正式版"
+                    alert.messageText = L("已是最新正式版", "You’re Using the Latest Stable Release")
                     alert.informativeText = "PalStats \(current)"
                 case .ahead(let number):
-                    alert.messageText = "暂无更新"
-                    alert.informativeText = "当前版本 \(current) 高于最新正式版 \(number)，无需降级。"
+                    alert.messageText = L("暂无更新", "No Updates Available")
+                    alert.informativeText = L("当前版本 \(current) 高于最新正式版 \(number)，无需降级。",
+                                              "Your version (\(current)) is newer than the latest stable release (\(number)). There’s no need to downgrade.")
                 case .unknown(let number):
-                    alert.messageText = "最新正式版为 \(number)"
-                    alert.informativeText = "无法识别当前版本，请手动核对。"
+                    alert.messageText = L("最新正式版为 \(number)", "Latest Stable Release: \(number)")
+                    alert.informativeText = L("无法识别当前版本，请手动核对。", "PalStats couldn’t identify your current version. Please check it manually.")
                     page = URL(string: "https://github.com/vzina/PalStats/releases")
                 }
             } catch {
-                alert.messageText = "无法检查更新"
-                alert.informativeText = "未能获取 GitHub 正式版信息。请检查网络后重试，或直接查看发布页面。"
+                alert.messageText = L("无法检查更新", "Unable to Check for Updates")
+                alert.informativeText = L("未能获取 GitHub 正式版信息。请检查网络后重试，或直接查看发布页面。",
+                                          "PalStats couldn’t get release information from GitHub. Check your connection and try again, or visit the releases page.")
                 page = URL(string: "https://github.com/vzina/PalStats/releases")
             }
-            if page != nil { alert.addButton(withTitle: "查看发布页面") }
-            alert.addButton(withTitle: page == nil ? "好" : "取消")
+            if page != nil { alert.addButton(withTitle: L("查看发布页面", "View Releases")) }
+            alert.addButton(withTitle: page == nil ? L("好", "OK") : L("取消", "Cancel"))
             NSApp.activate(ignoringOtherApps: true)
             if alert.runModal() == .alertFirstButtonReturn, let page { NSWorkspace.shared.open(page) }
         }

@@ -23,7 +23,7 @@ struct CoreGrid {
 }
 
 struct CoreLabels {
-    static let system = CoreLabels(language: Locale.preferredLanguages.first ?? "en")
+    static let system = CoreLabels(language: AppLanguage.current)
     let chinese: Bool
     init(language: String) { chinese = Locale(identifier: language).language.languageCode?.identifier == "zh" }
 

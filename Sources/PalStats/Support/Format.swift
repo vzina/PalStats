@@ -7,8 +7,8 @@ enum Format {
     }
 
     static func window(_ seconds: Int) -> String {
-        let minutes = "\(seconds / 60) 分钟"
-        return seconds % 60 == 0 ? minutes : "\(minutes) \(seconds % 60) 秒"
+        let minutes = "\(seconds / 60) \(L("分钟", "min"))"
+        return seconds % 60 == 0 ? minutes : "\(minutes) \(seconds % 60) \(L("秒", "sec"))"
     }
 
     /// 速率短格式（菜单栏用）："950B" / "1.2M" / "340K"

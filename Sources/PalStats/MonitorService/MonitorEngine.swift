@@ -27,9 +27,9 @@ final class MonitorEngine {
 
         var label: String {
             switch self {
-            case .low: return "低（5 秒）"
-            case .medium: return "中（2 秒）"
-            case .high: return "高（1 秒）"
+            case .low: return L("低（5 秒）", "Low (5 sec)")
+            case .medium: return L("中（2 秒）", "Medium (2 sec)")
+            case .high: return L("高（1 秒）", "High (1 sec)")
             }
         }
     }

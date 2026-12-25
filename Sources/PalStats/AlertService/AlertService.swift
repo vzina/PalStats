@@ -38,21 +38,32 @@ final class AlertService {
 
         // 上升沿 → 系统通知（每轮触发只发一次）
         if events.cpuTriggered, let value = snapshot.cpu?.overallPercent {
-            notifications.post(title: "PalStats 告警：CPU",
-                               body: "CPU 负载 \(Format.percent(value))，超过阈值 \(Format.percent(settings.cpuAlertThreshold))")
+            let load = Format.percent(value)
+            let threshold = Format.percent(settings.cpuAlertThreshold)
+            notifications.post(title: L("PalStats 告警：CPU", "PalStats: High CPU Load"),
+                               body: L("CPU 负载 \(load)，超过阈值 \(threshold)",
+                                       "CPU load is \(load), above the \(threshold) threshold."))
         }
         if events.memoryTriggered, let value = snapshot.memory?.usedPercent {
-            notifications.post(title: "PalStats 告警：内存",
-                               body: "内存占用 \(Format.percent(value))，超过阈值 \(Format.percent(settings.memoryAlertThreshold))")
+            let usage = Format.percent(value)
+            let threshold = Format.percent(settings.memoryAlertThreshold)
+            notifications.post(title: L("PalStats 告警：内存", "PalStats: High Memory Usage"),
+                               body: L("内存占用 \(usage)，超过阈值 \(threshold)",
+                                       "Memory usage is \(usage), above the \(threshold) threshold."))
         }
         if events.temperatureTriggered, let value = snapshot.sensors.cpuTemperature?.value {
-            notifications.post(title: "PalStats 告警：温度",
-                               body: "CPU 温度 \(String(format: "%.0f", value))°C，超过阈值 \(String(format: "%.0f", settings.temperatureAlertThreshold))°C")
+            let temperature = String(format: "%.0f", value)
+            let threshold = String(format: "%.0f", settings.temperatureAlertThreshold)
+            notifications.post(title: L("PalStats 告警：温度", "PalStats: High CPU Temperature"),
+                               body: L("CPU 温度 \(temperature)°C，超过阈值 \(threshold)°C",
+                                       "CPU temperature is \(temperature)°C, above the \(threshold)°C threshold."))
         }
 
         if events.diskTriggered, let space = snapshot.diskSpace, let diskRule {
-            notifications.post(title: "PalStats：系统盘空间不足",
-                               body: "可用 \(Format.diskBytes(space.available))，低于阈值 \(diskRule.label)。")
+            let available = Format.diskBytes(space.available)
+            notifications.post(title: L("PalStats：系统盘空间不足", "PalStats: Low Startup Disk Space"),
+                               body: L("可用 \(available)，低于阈值 \(diskRule.label)。",
+                                       "Available space is \(available), below the \(diskRule.label) threshold."))
         }
 
         // 自动释放使用独立阈值，不跟随通知总开关。
@@ -88,13 +99,16 @@ final class AlertService {
             // 如实反馈能力边界，禁止夸大宣传
             switch result {
             case .success:
+                let usage = Format.percent(usedPercent)
                 self.notifications.post(
-                    title: "PalStats：已尝试释放文件缓存",
-                    body: "内存占用 \(Format.percent(usedPercent))。已执行缓存回收；macOS 可能按需回填，效果有限。")
+                    title: L("PalStats：已尝试释放文件缓存", "PalStats: Attempted to Clear File Cache"),
+                    body: L("内存占用 \(usage)。已执行缓存回收；macOS 可能按需回填，效果有限。",
+                            "Memory usage was \(usage). PalStats ran cache cleanup, but macOS may refill the cache as needed, limiting the benefit."))
             case .requiresAdmin:
                 self.notifications.post(
-                    title: "PalStats：缓存释放需要管理员权限",
-                    body: "后台不会请求管理员授权。可在面板中点击“释放文件缓存…”手动授权。")
+                    title: L("PalStats：缓存释放需要管理员权限", "PalStats: Administrator Approval Required"),
+                    body: L("后台不会请求管理员授权。可在面板中点击“释放文件缓存…”手动授权。",
+                            "PalStats won’t ask for administrator approval in the background. Click “Clear File Cache…” in the panel to authorize it."))
             case .unavailable, .cancelled, .busy, .failed:
                 break // 环境不支持：静默，不打扰
             }

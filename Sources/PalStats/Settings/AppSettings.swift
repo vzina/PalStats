@@ -31,11 +31,11 @@ enum MetricStyle: String, CaseIterable {
 
     var title: String {
         switch self {
-        case .numbers: return "纯数字"
-        case .pie: return "纯饼图"
-        case .pieAndNumbers: return "饼图 + 数字"
-        case .ringAndNumbers: return "圆环 + 数字"
-        case .classicCPU: return "经典三色"
+        case .numbers: return L("纯数字", "Numbers Only")
+        case .pie: return L("纯饼图", "Pie Chart Only")
+        case .pieAndNumbers: return L("饼图 + 数字", "Pie Chart + Numbers")
+        case .ringAndNumbers: return L("圆环 + 数字", "Ring + Numbers")
+        case .classicCPU: return L("经典三色", "Classic (3 Colors)")
         }
     }
 }
