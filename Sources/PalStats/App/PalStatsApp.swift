@@ -9,6 +9,7 @@ import SwiftUI
 @main
 struct PalStatsApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
+    @ObservedObject private var language = AppLanguage.shared
 
     var body: some Scene {
         // 偏好设置窗口：右键菜单「偏好设置…」或 ⌘, 打开。

@@ -17,9 +17,9 @@ PalStats 是一款常驻 macOS 菜单栏的系统监控工具。你可以在菜�
 
 ### 界面语言 / Language
 
-PalStats 支持简体中文和英文，默认跟随 macOS。要单独更改应用语言，请在「系统设置 → 通用 → 语言与地区 → 应用程序」中添加 PalStats，选择语言后退出并重新打开应用。切换语言不会重置监控偏好。
+右键菜单栏指标，打开「偏好设置 → 通用 → 界面语言」，选择「跟随系统」「简体中文」或「English」。选择立即生效并自动保存，不会更改 macOS 语言或重置监控偏好。系统授权对话框仍使用 macOS 的语言。
 
-PalStats follows your macOS language preferences. To use English or Simplified Chinese for PalStats only, go to **System Settings → General → Language & Region → Applications**, add PalStats, choose a language, then quit and reopen the app.
+Right-click the menu bar item and open **Settings → General → Language**. Choose System Default, 简体中文 or English. Your choice takes effect immediately and is saved for PalStats only. System authorization dialogs still use the macOS language.
 
 > 自动发布的安装包使用临时签名（ad-hoc），未经 Apple 公证。macOS 可能阻止打开。请确认下载来源；对来源有疑问时不要运行。可按[发布指南](docs/releasing.md)核对文件完整性，或从源码构建。
 

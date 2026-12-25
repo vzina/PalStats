@@ -49,7 +49,7 @@ final class StatusItemController: NSObject {
 
         // 设置变化（开关/排序/紧凑模式/主题无关项）→ 重渲染。
         // objectWillChange 先于属性更新触发，延迟一个 runloop 读取新值。
-        settings.objectWillChange
+        settings.objectWillChange.merge(with: AppLanguage.shared.objectWillChange)
             .sink { [weak self] _ in
                 self?.scheduleRender()
             }
@@ -115,6 +115,7 @@ final class StatusItemController: NSObject {
         NSApp.activate(ignoringOtherApps: true)
         NSApp.orderFrontStandardAboutPanel(options: [
             .applicationName: "PalStats",
+            .init(rawValue: "Copyright"): L("PalStats — 系统监控数据仅在本机处理。", "PalStats — System metrics stay on your Mac."),
             .applicationVersion: AppVersion.current.version,
             .version: AppVersion.current.build
         ])

@@ -9,6 +9,7 @@ extension EnvironmentValues {
 }
 
 struct DetailPanelView: View {
+    @ObservedObject private var language = AppLanguage.shared
     @ObservedObject var model: PanelModel
     @ObservedObject var settings: AppSettings
 
@@ -48,6 +49,8 @@ struct DetailPanelView: View {
             CacheActionView().padding(.horizontal, 14).padding(.vertical, 7)
         }
         .frame(width: PopoverPanelController.size.width, height: PopoverPanelController.size.height)
+        .id(language.identifier)
+        .environment(\.locale, Locale(identifier: language.identifier))
         .background(.regularMaterial)
     }
 }

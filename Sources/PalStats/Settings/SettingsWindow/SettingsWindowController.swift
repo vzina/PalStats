@@ -1,10 +1,12 @@
 import AppKit
 import SwiftUI
+import Combine
 
 // LSUIElement 应用没有常驻主窗口。菜单与快捷键共用同一个窗口，不依赖 SwiftUI 内部选择器。
 @MainActor
 final class SettingsWindowController: NSWindowController {
     static let shared = SettingsWindowController()
+    private var languageChange: AnyCancellable?
 
     private init() {
         let window = NSWindow(contentViewController: NSHostingController(rootView: SettingsView()))
@@ -14,6 +16,9 @@ final class SettingsWindowController: NSWindowController {
         window.collectionBehavior = [.moveToActiveSpace, .fullScreenAuxiliary]
         window.center()
         super.init(window: window)
+        languageChange = AppLanguage.shared.objectWillChange.receive(on: DispatchQueue.main).sink { [weak window] in
+            window?.title = L("PalStats 偏好设置", "PalStats Settings")
+        }
     }
 
     required init?(coder: NSCoder) { nil }

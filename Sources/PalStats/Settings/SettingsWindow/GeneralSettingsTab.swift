@@ -7,10 +7,16 @@ import ServiceManagement
 struct GeneralSettingsTab: View {
     @ObservedObject private var settings = AppSettings.shared
     @ObservedObject private var updates = UpdateChecker.shared
+    @ObservedObject private var language = AppLanguage.shared
 
     var body: some View {
         Form {
             Section {
+                Picker(L("界面语言", "Language"), selection: Binding(get: { language.choice }, set: { language.select($0) })) {
+                    Text(L("跟随系统", "System Default")).tag(AppLanguage.Choice.system)
+                    Text("简体中文").tag(AppLanguage.Choice.chinese)
+                    Text("English").tag(AppLanguage.Choice.english)
+                }
                 Toggle(L("开机自启", "Open at login"), isOn: launchAtLoginBinding)
                 Picker(L("刷新频率", "Refresh rate"), selection: Binding(get: { settings.refreshTier }, set: settings.setRefreshTier)) {
                     ForEach(MonitorEngine.Tier.allCases, id: \.self) { tier in

@@ -3,6 +3,44 @@ import XCTest
 @testable import PalStats
 
 final class SettingsWindowTests: XCTestCase {
+    @MainActor
+    func testLanguageOverridePersistsAndResets() throws {
+        let suite = "PalStats.language.\(UUID())"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let language = AppLanguage(defaults: defaults, preferences: ["en"])
+        XCTAssertEqual(language.choice, .system)
+        language.select(.chinese)
+        XCTAssertEqual(AppLanguage(defaults: defaults, preferences: ["en"]).identifier, "zh-Hans")
+        language.select(.english)
+        XCTAssertEqual(AppLanguage(defaults: defaults, preferences: ["zh-Hans"]).identifier, "en")
+        language.select(.system)
+        XCTAssertEqual(language.identifier, "en")
+        XCTAssertEqual(AppLanguage(defaults: defaults, preferences: ["zh-Hans"]).identifier, "zh-Hans")
+    }
+
+    @MainActor
+    func testSwitchLanguageInOpenSettings() throws {
+        _ = NSApplication.shared
+        let language = AppLanguage.shared
+        let previous = language.choice
+        let controller = StatusItemController(engine: MonitorEngine(), settings: .shared)
+        let settings = SettingsWindowController.shared
+        settings.present()
+        let window = try XCTUnwrap(settings.window)
+        defer { language.select(previous); window.close() }
+        for choice in [AppLanguage.Choice.english, .chinese, .english] {
+            language.select(choice)
+            RunLoop.main.run(until: Date().addingTimeInterval(0.2))
+            let chinese = choice == .chinese
+            XCTAssertEqual(window.title, chinese ? "PalStats 偏好设置" : "PalStats Settings")
+            XCTAssertTrue(window.isVisible)
+            XCTAssertEqual(window.contentView?.bounds.width, chinese ? 472 : 560)
+            XCTAssertEqual(CoreLabels.system.total(14), chinese ? "14 核" : "14 cores")
+            XCTAssertNotNil(controller.makeContextMenu().item(withTitle: chinese ? "偏好设置…" : "Settings…"))
+        }
+    }
+
     func testLanguagePreferences() {
         XCTAssertEqual(AppLanguage.resolve(["en-GB", "zh-Hans"]), "en")
         XCTAssertEqual(AppLanguage.resolve(["zh-CN", "en"]), "zh-Hans")
