@@ -1,4 +1,4 @@
-// 通用设置：开机自启、权限引导、Helper 工具安装入口。
+// 通用设置：开机自启、权限引导和版本信息。
 //
 // 权限引导原则（产品规格）：温和说明用途、不强制、可拒绝。
 import SwiftUI
@@ -33,6 +33,15 @@ struct GeneralSettingsTab: View {
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .multilineTextAlignment(.leading).padding(.vertical, 6)
+                }
+            }
+            Section("关于 PalStats") {
+                LabeledContent("当前版本") {
+                    Text(AppVersion.current.label).monospacedDigit().textSelection(.enabled)
+                }
+                HStack(spacing: 18) {
+                    Link("更新记录", destination: URL(string: "https://github.com/vzina/PalStats/releases")!)
+                    Link("反馈问题", destination: URL(string: "https://github.com/vzina/PalStats/issues")!)
                 }
             }
         }

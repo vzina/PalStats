@@ -75,15 +75,16 @@ final class StatusItemController: NSObject {
         }
     }
 
-    /// 右键快捷菜单：偏好设置 / 释放缓存 / 退出（产品规格三项，不多做）
+    /// 菜单栏应用没有常驻的应用菜单，右键提供关于入口。
     func makeContextMenu() -> NSMenu {
         let menu = NSMenu()
+        let aboutItem = NSMenuItem(title: "关于 PalStats", action: #selector(openAbout), keyEquivalent: "")
         let settingsItem = NSMenuItem(title: "偏好设置…", action: #selector(openSettings), keyEquivalent: ",")
         let reclaimItem = NSMenuItem(title: "释放文件缓存…", action: #selector(releaseCache), keyEquivalent: "")
         reclaimItem.toolTip = "由 macOS 请求管理员授权，可取消。"
         let quitItem = NSMenuItem(title: "退出 PalStats", action: #selector(quit), keyEquivalent: "q")
         // 沙盒限制：沙盒版禁止执行 purge → 「释放缓存」整体不出现（能力差异见 AppCapabilities）
-        var items: [NSMenuItem] = [settingsItem]
+        var items: [NSMenuItem] = [aboutItem, settingsItem]
         if AppCapabilities.canReleaseCache { items.append(reclaimItem) }
         items.append(quitItem)
         for item in items {
@@ -100,6 +101,15 @@ final class StatusItemController: NSObject {
         statusItem.menu = menu
         statusItem.button?.performClick(nil)
         statusItem.menu = nil
+    }
+
+    @MainActor @objc private func openAbout() {
+        NSApp.activate(ignoringOtherApps: true)
+        NSApp.orderFrontStandardAboutPanel(options: [
+            .applicationName: "PalStats",
+            .applicationVersion: AppVersion.current.version,
+            .version: AppVersion.current.build
+        ])
     }
 
     @MainActor @objc private func openSettings() {
