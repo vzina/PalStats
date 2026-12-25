@@ -18,7 +18,7 @@ struct MetricStrip: Equatable {
         var tint: NSColor? = nil
         var capacityText = false
 
-        init?(space: DiskSpace?, style: DiskStyle, settings: AppSettings) {
+        init?(space: DiskSpace?, style: DiskStyle, settings: AppSettings, alert: Bool = false) {
             guard let space, style != .speed else { return nil }
             let text: String
             switch style {
@@ -33,7 +33,7 @@ struct MetricStrip: Equatable {
             case .ring: graph = .ringAndNumbers
             default: graph = .numbers
             }
-            self.init(text: text, percent: space.usedPercent, style: graph, alert: false,
+            self.init(text: text, percent: space.usedPercent, style: graph, alert: alert,
                       tint: settings.color(key: space.level.key, fallback: space.level.color))
             capacityText = graph == .numbers
         }

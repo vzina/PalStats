@@ -8,21 +8,22 @@ import IOKit
 
 final class DiskSampler {
 
-    private var previous: (read: UInt64, write: UInt64, time: Date)?
+    private var baseline = CounterBaseline<UInt64>()
+
+    func reset() { baseline.reset() }
 
     /// 采集一次磁盘速率；首次采样（无差分基准）或读取失败返回 nil
     func sample(now: Date = Date()) -> DiskRate? {
-        guard let current = Self.cumulativeCounters() else { return nil }
-        defer { previous = (current.read, current.write, now) }
-        guard let previous else { return nil }
-        let dt = now.timeIntervalSince(previous.time)
-        guard dt > 0.001 else { return nil }
-        return DiskRate(
-            readBytesPerSec: Double(current.read &- previous.read) / dt,
-            writeBytesPerSec: Double(current.write &- previous.write) / dt)
+        sample(now: now, counters: Self.cumulativeCounters())
     }
 
-    private static func cumulativeCounters() -> (read: UInt64, write: UInt64)? {
+    func sample(now: Date, counters: [UInt64: ByteCounters]?) -> DiskRate? {
+        guard let delta = baseline.advance(counters, at: now) else { return nil }
+        return DiskRate(readBytesPerSec: Double(delta.bytes.input) / delta.seconds,
+                        writeBytesPerSec: Double(delta.bytes.output) / delta.seconds)
+    }
+
+    private static func cumulativeCounters() -> [UInt64: ByteCounters]? {
         var iterator: io_iterator_t = 0
         let matching = IOServiceMatching("IOBlockStorageDriver")
         // kIOMainPortDefault：macOS 12+ 可用（替代已废弃的 kIOMasterPortDefault）；最低支持 13，安全。
@@ -31,22 +32,23 @@ final class DiskSampler {
         }
         defer { IOObjectRelease(iterator) }
 
-        var read: UInt64 = 0
-        var write: UInt64 = 0
+        var devices: [UInt64: ByteCounters] = [:]
         var service = IOIteratorNext(iterator)
         while service != 0 {
             // 所有权规则：IOIteratorNext 返回 +1，使用完毕必须 IOObjectRelease
-            if let property = IORegistryEntryCreateCFProperty(
+            var id: UInt64 = 0
+            if IORegistryEntryGetRegistryEntryID(service, &id) == KERN_SUCCESS,
+               let property = IORegistryEntryCreateCFProperty(
                 service, "Statistics" as CFString, kCFAllocatorDefault, 0)?.takeRetainedValue(),
                let stats = property as? [String: Any],
                let readNumber = stats["Bytes (Read)"] as? NSNumber,
-               let writeNumber = stats["Bytes (Write)"] as? NSNumber {
-                read &+= readNumber.uint64Value
-                write &+= writeNumber.uint64Value
+               let writeNumber = stats["Bytes (Write)"] as? NSNumber,
+               readNumber.doubleValue >= 0, writeNumber.doubleValue >= 0 {
+                devices[id] = ByteCounters(input: readNumber.uint64Value, output: writeNumber.uint64Value)
             }
             IOObjectRelease(service)
             service = IOIteratorNext(iterator)
         }
-        return (read, write)
+        return devices.isEmpty ? nil : devices
     }
 }

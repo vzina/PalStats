@@ -86,7 +86,9 @@ struct BatteryInfo {
     let percent: Int            // 0...100
     let isCharging: Bool
     let cycleCount: Int?        // 循环次数（读不到为 nil）
-    let healthPercent: Int?     // 健康 = MaxCapacity/DesignCapacity
+    let healthPercent: Int?
+    var externalPower: Bool = false
+    var remainingMinutes: Int? = nil
 }
 
 // MARK: - 快照
@@ -98,9 +100,13 @@ struct MetricSnapshot {
     let memory: MemoryUsage?
     let network: NetworkRate?
     let disk: DiskRate?
-    let sensors: SensorGroup
+    var sensors: SensorGroup
     let battery: BatteryInfo?
     var diskSpace: DiskSpace? = nil
+    var memoryPressure: MemoryPressureLevel? = nil
+    var traffic: TrafficTotals = .zero
+    // UI 可复用最近一次读数，但缓存不能伪装成新的历史点。
+    var reusedSamples: Set<MetricID> = []
 
     static var empty: MetricSnapshot {
         MetricSnapshot(

@@ -4,6 +4,11 @@ struct DiskSpace: Equatable {
     enum Level: String, CaseIterable { case normal, caution, low }
     let total: Int64
     let available: Int64
+    // 同一容量可能连续多次被读到；缓存复用保留标识，数值相等不受采样时间影响。
+    fileprivate(set) var sampleID = UUID()
+    static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.total == rhs.total && lhs.available == rhs.available
+    }
     var used: Int64 { total - available }
     var usedPercent: Double { 100 * Double(used) / Double(total) }
     var level: Level {
@@ -35,6 +40,7 @@ final class DiskSpaceSampler {
         }
         lastRead = now
         cached = read()
+        cached?.sampleID = UUID()
         return cached
     }
 

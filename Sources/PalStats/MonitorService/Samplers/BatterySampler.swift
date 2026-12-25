@@ -1,43 +1,56 @@
-// 电池采样器：IORegistry AppleSmartBattery（IOKit 公开注册表接口，非私有 API）。
-//
-// - 笔记本（Intel / Apple Silicon）存在此服务；台式机不存在 → nil → UI 隐藏；
-// - 健康 = MaxCapacity / DesignCapacity；循环次数 = CycleCount；
-// - 任一键读取失败按 nil 处理，不崩溃（降级容错）。
 import Foundation
 import IOKit
+import IOKit.ps
 
+/// 每次由采样引擎调用；设计容量和循环次数变化慢，独立缓存 30 分钟。
 final class BatterySampler {
+    private var healthCache: (time: Date, health: Int?, cycles: Int?)?
+
+    /// Apple Silicon 上 MaxCapacity 常为百分制，而 DesignCapacity 为 mAh。
+    /// 优先取原始满充容量；未知单位或明显异常时隐藏，不显示虚假健康度。
+    static func health(raw: Int?, nominal: Int?, maximum: Int?, design: Int?) -> Int? {
+        guard let design, design > 100 else { return nil }
+        for case let full? in [raw, nominal, maximum] where full > 100 {
+            let percent = Double(full) / Double(design) * 100
+            if (1...125).contains(percent) { return min(100, Int(percent.rounded())) }
+        }
+        return nil
+    }
+
+    static func remainingMinutes(seconds: TimeInterval, external: Bool, charging: Bool) -> Int? {
+        // IOPS 的 unknown/unlimited 为负数；电源切换期间估计可能仍为上一次读数。
+        guard !external, !charging, seconds.isFinite, seconds >= 60,
+              seconds / 60 < Double(Int.max) else { return nil }
+        return Int(seconds / 60)
+    }
 
     func sample() -> BatteryInfo? {
-        // kIOMainPortDefault：macOS 12+（替代已废弃 kIOMasterPortDefault）
-        let service = IOServiceGetMatchingService(
-            kIOMainPortDefault, IOServiceMatching("AppleSmartBattery"))
-        guard service != 0 else { return nil }
+        // AppleSmartBattery 的字段依机型而异；无内置电池或受限时不显示。
+        let service = IOServiceGetMatchingService(kIOMainPortDefault, IOServiceMatching("AppleSmartBattery"))
+        guard service != 0 else { healthCache = nil; return nil }
         defer { IOObjectRelease(service) }
-
         func integer(_ key: String) -> Int? {
-            guard let cf = IORegistryEntryCreateCFProperty(
-                service, key as CFString, kCFAllocatorDefault, 0)?.takeRetainedValue() else {
-                return nil
-            }
-            return (cf as? NSNumber)?.intValue
+            let value = IORegistryEntryCreateCFProperty(service, key as CFString, nil, 0)?.takeRetainedValue()
+            return (value as? NSNumber)?.intValue
         }
-
-        guard let current = integer("CurrentCapacity"),
-              let maxCapacity = integer("MaxCapacity"),
-              maxCapacity > 0 else {
-            return nil
+        guard let current = integer("CurrentCapacity"), let maximum = integer("MaxCapacity"),
+              current >= 0, maximum > 0, current <= maximum else { return nil }
+        let now = Date()
+        let age = healthCache.map { now.timeIntervalSince($0.time) } ?? .infinity
+        if !(0..<1800).contains(age) {
+            let health = Self.health(raw: integer("AppleRawMaxCapacity"), nominal: integer("NominalChargeCapacity"),
+                                     maximum: maximum, design: integer("DesignCapacity"))
+            let cycles = integer("CycleCount").flatMap { $0 >= 0 ? $0 : nil }
+            healthCache = (now, health, cycles)
         }
-
-        let design = integer("DesignCapacity")
-        let health = design.flatMap { $0 > 0 ? Int(Double(maxCapacity) / Double($0) * 100) : nil }
-        let percent = Int(Double(current) / Double(maxCapacity) * 100)
-        let external = integer("ExternalConnected") == 1
-
-        return BatteryInfo(
-            percent: max(0, min(100, percent)),
-            isCharging: external,
-            cycleCount: integer("CycleCount"),
-            healthPercent: health)
+        let charging = integer("IsCharging") == 1
+        let external = integer("ExternalConnected")
+        var info = BatteryInfo(percent: Int((Double(current) * 100 / Double(maximum)).rounded()),
+                               isCharging: charging, cycleCount: healthCache?.cycles, healthPercent: healthCache?.health)
+        info.externalPower = external == 1
+        if external == 0 && !charging {
+            info.remainingMinutes = Self.remainingMinutes(seconds: IOPSGetTimeRemainingEstimate(), external: false, charging: false)
+        }
+        return info
     }
 }

@@ -10,15 +10,23 @@ struct HardwareInfoView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             if let battery = snapshot.battery {
-                Text("电池")
-                    .font(.subheadline.weight(.semibold))
+                HStack {
+                    Text("电池 · \(battery.percent)%").font(.subheadline.weight(.semibold))
+                    Spacer()
+                    if battery.isCharging {
+                        Text("充电中")
+                    } else if battery.externalPower {
+                        Text("已接电源 · 未充电")
+                    } else if let minutes = battery.remainingMinutes {
+                        Text(minutes >= 60 ? "预计剩余 \(minutes / 60) 小时 \(minutes % 60) 分钟" : "预计剩余 \(minutes) 分钟")
+                    }
+                }.font(.caption.monospacedDigit())
                 HStack(spacing: 12) {
-                    Text("\(battery.percent)%\(battery.isCharging ? " · 充电中" : "")")
                     if let cycles = battery.cycleCount {
                         Text("循环 \(cycles) 次")
                     }
                     if let health = battery.healthPercent {
-                        Text("健康 \(health)%")
+                        Text("健康约 \(health)%").help("按满充容量与设计容量估算，可能与系统电池健康度不同。")
                     }
                 }
                 .font(.caption)

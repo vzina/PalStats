@@ -1,5 +1,13 @@
 import SwiftUI
 
+private struct PanelVisibilityKey: EnvironmentKey { static let defaultValue = false }
+extension EnvironmentValues {
+    var palStatsPanelVisible: Bool {
+        get { self[PanelVisibilityKey.self] }
+        set { self[PanelVisibilityKey.self] = newValue }
+    }
+}
+
 struct DetailPanelView: View {
     @ObservedObject var model: PanelModel
     @ObservedObject var settings: AppSettings
@@ -18,7 +26,7 @@ struct DetailPanelView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 7) {
                     if let memory = model.snapshot.memory {
-                        MemoryDetailView(memory: memory, palette: settings.memoryPalette)
+                        MemoryDetailView(memory: memory, palette: settings.memoryPalette, pressure: model.snapshot.memoryPressure)
                         Divider()
                     }
                     if let space = model.snapshot.diskSpace {
@@ -28,6 +36,7 @@ struct DetailPanelView: View {
                     ResourceOverview(model: model, settings: settings)
                     Divider()
                     ProcessListView()
+                        .environment(\.palStatsPanelVisible, model.isVisible)
                     if model.snapshot.battery != nil || !model.snapshot.sensors.isEmpty {
                         Divider()
                         HardwareInfoView(snapshot: model.snapshot)
@@ -82,6 +91,15 @@ private struct ResourceOverview: View {
         let value: String
         var ceiling: Double? = nil
         var title: String { id.rawValue }
+
+        func format(_ value: Double) -> String {
+            switch id {
+            case .cpu, .memory: return Format.percent(value)
+            case .download, .upload, .read, .write: return Format.bytesPerSecond(value)
+            case .temperature: return String(format: "%.1f°C", value)
+            case .fan: return "\(Int(value)) RPM"
+            }
+        }
     }
 
     private var readings: [Reading] {
@@ -143,7 +161,16 @@ private struct ResourceOverview: View {
             }
             TrendChartView(title: "\(current.title) · 最近 \(Format.window(settings.trendDurationSeconds))",
                            points: model.points, window: TimeInterval(settings.trendDurationSeconds),
-                           currentValue: current.value, yMax: current.ceiling)
+                           currentValue: current.value, yMax: current.ceiling, formatter: current.format)
+            if current.id == .download || current.id == .upload {
+                let totals = model.snapshot.traffic
+                HStack {
+                    Text("今日运行期间")
+                    Spacer()
+                    Text("↓ \(Format.bytes(totals.download))   ↑ \(Format.bytes(totals.upload))")
+                }.font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+                    .help("仅统计 PalStats 今日运行期间的有效网络增量，不含离线时段。")
+            }
         }
     }
 }

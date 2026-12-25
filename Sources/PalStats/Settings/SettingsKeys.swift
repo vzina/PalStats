@@ -34,6 +34,10 @@ enum SettingsKeys {
     static let temperatureAlertThreshold = "settings.alerts.temp.threshold"
     static let memoryAlertEnabled = "settings.alerts.memory.enabled"
     static let memoryAlertThreshold = "settings.alerts.memory.threshold"
+    static let diskAlertEnabled = "settings.alerts.disk.enabled"
+    static let diskAlertUnit = "settings.alerts.disk.unit"
+    static let diskAlertPercent = "settings.alerts.disk.percent"
+    static let diskAlertGB = "settings.alerts.disk.gb"
 
     // 通用设置
     static let launchAtLogin = "settings.general.launchAtLogin"
@@ -55,5 +59,8 @@ enum SettingsDefaults {
     static let temperatureAlertThreshold = 90.0
     static let memoryAlertEnabled = false
     static let memoryAlertThreshold = 85.0
+    static let diskAlertEnabled = false
+    static let diskAlertPercent = 10
+    static let diskAlertGB = 20
     static let launchAtLogin = false
 }

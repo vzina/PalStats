@@ -9,6 +9,7 @@ enum IconStateBridge {
         case .cpu: return state.cpuActive
         case .memory: return state.memoryActive
         case .temperature: return state.temperatureActive
+        case .disk: return state.diskActive
         default: return false
         }
     }

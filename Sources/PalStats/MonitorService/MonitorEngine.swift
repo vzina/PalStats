@@ -39,8 +39,13 @@ final class MonitorEngine {
     private let networkSampler = NetworkSampler()
     private let diskSampler = DiskSampler()
     private let spaceSampler = DiskSpaceSampler()
-    private let sensorSampler = SensorSampler()
+    private let sensorSampler = SensorSampler(autoStart: false)
     private let batterySampler = BatterySampler()
+    private let pressure = MemoryPressureMonitor()
+    private var demand = SamplingDemand()
+    private var sleeping = false
+    private var requestedInterval: TimeInterval?
+    private var lastCPU: Date?, lastNetwork: Date?, lastDisk: Date?, lastBattery: Date?
 
     private let queue = DispatchQueue(label: "com.palstats.monitor", qos: .utility)
     private var timer: DispatchSourceTimer?
@@ -81,25 +86,60 @@ final class MonitorEngine {
     func start(interval: TimeInterval) {
         queue.async { [weak self] in
             guard let self else { return }
-            guard interval != self.currentInterval || self.timer == nil else { return }
-            self.timer?.cancel()
-            self.currentInterval = interval
-
-            let timer = DispatchSource.makeTimerSource(queue: self.queue)
-            // 下方已立即采样，下一次只在完整周期后执行。
-            timer.schedule(deadline: .now() + interval, repeating: interval, leeway: .milliseconds(80))
-            timer.setEventHandler { [weak self] in self?.tick() }
-            timer.resume()
-            self.timer = timer
-
-            self.tick() // 立即采样一次，避免首帧空白
+            self.requestedInterval = interval
+            self.reschedule()
         }
     }
 
+    private func reschedule() {
+        guard !sleeping, let requestedInterval else { return }
+        sensorSampler.setDemand(enabled: demand.needsSensors, lowPower: demand.saving)
+        let interval = demand.interval(requestedInterval)
+        guard interval != currentInterval || timer == nil else { return }
+        let first = timer == nil
+        timer?.cancel()
+        currentInterval = interval
+        let source = DispatchSource.makeTimerSource(queue: queue)
+        source.schedule(deadline: .now() + interval, repeating: interval, leeway: .milliseconds(80))
+        source.setEventHandler { [weak self] in self?.tick() }
+        timer = source
+        source.resume()
+        if first { tick() }
+    }
+
+    func configure(metrics: Set<MetricID>, cpuAlert: Bool, temperatureAlert: Bool, lowPower: Bool, inactive: Bool) {
+        queue.async { [weak self] in
+            guard let self else { return }
+            self.demand = SamplingDemand(metrics: metrics, cpuAlert: cpuAlert, temperatureAlert: temperatureAlert,
+                                         lowPower: lowPower, inactive: inactive, visible: self.demand.visible)
+            self.reschedule()
+        }
+    }
+
+    private func suspend() {
+        timer?.cancel()
+        timer = nil
+        sensorSampler.stop()
+        networkSampler.reset()
+        diskSampler.reset()
+        cpuSampler.reset()
+        lastCPU = nil; lastDisk = nil; lastNetwork = nil; lastBattery = nil
+    }
+
+    func setSleeping(_ value: Bool) {
+        queue.async { [weak self] in
+            guard let self, self.sleeping != value else { return }
+            self.sleeping = value
+            if value { self.suspend() } else { self.reschedule() }
+        }
+    }
+
+    func flushTraffic() { queue.sync { networkSampler.flush() } }
+
     func stop() {
         queue.async { [weak self] in
-            self?.timer?.cancel()
-            self?.timer = nil
+            self?.requestedInterval = nil
+            self?.suspend()
         }
     }
 
@@ -113,16 +153,26 @@ final class MonitorEngine {
     // MARK: - 采样
 
     private func tick() {
+        guard !sleeping, timer != nil else { return }
         let now = Date()
+        var reused: Set<MetricID> = []
+        if !SamplingDemand.due(&lastCPU, now, demand.fastCPU ? 0 : 5) { reused.insert(.cpu) }
+        if !SamplingDemand.due(&lastNetwork, now, demand.fastNetwork ? 0 : 5) { reused.insert(.network) }
+        if !SamplingDemand.due(&lastDisk, now, demand.fastDisk ? 0 : 5) { reused.insert(.disk) }
+        let cpu = reused.contains(.cpu) ? latest.cpu : cpuSampler.sample()
+        let network = reused.contains(.network) ? latest.network : networkSampler.sample(now: now)
+        let disk = reused.contains(.disk) ? latest.disk : diskSampler.sample(now: now)
+        let battery = SamplingDemand.due(&lastBattery, now, 60) ? batterySampler.sample() : latest.battery
         let snapshot = MetricSnapshot(
             timestamp: now,
-            cpu: cpuSampler.sample(),
+            cpu: cpu,
             memory: memorySampler.sample(),
-            network: networkSampler.sample(now: now),
-            disk: diskSampler.sample(now: now),
+            network: network,
+            disk: disk,
             sensors: sensorSampler.sample(),
-            battery: batterySampler.sample(),
-            diskSpace: spaceSampler.sample(now: now)
+            battery: battery,
+            diskSpace: spaceSampler.sample(now: now), memoryPressure: pressure.current, traffic: networkSampler.today,
+            reusedSamples: reused
         )
         latest = snapshot
         trend.append(snapshot)
@@ -134,10 +184,15 @@ final class MonitorEngine {
     }
 
     // 不额外发送采样事件：避免改变 CPU 差分、历史及告警防抖计数。
-    func refreshSpaceOnOpen() {
+    func setPanelVisible(_ visible: Bool) {
         queue.async { [weak self] in
             guard let self else { return }
-            self.latest.diskSpace = self.spaceSampler.sample(now: Date(), opening: true)
+            self.demand.visible = visible
+            self.reschedule()
+            if !self.demand.needsSensors { self.latest.sensors = SensorGroup(temperatures: [], fans: []) }
+            if visible && !self.sleeping {
+                self.latest.diskSpace = self.spaceSampler.sample(now: Date(), opening: true)
+            }
         }
     }
 

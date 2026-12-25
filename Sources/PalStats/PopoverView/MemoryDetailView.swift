@@ -4,6 +4,7 @@ import SwiftUI
 struct MemoryDetailView: View {
     let memory: MemoryUsage
     let palette: [NSColor]
+    var pressure: MemoryPressureLevel? = nil
 
     var body: some View {
         let breakdown = MemoryBreakdown(memory)
@@ -32,6 +33,16 @@ struct MemoryDetailView: View {
             Text("交换已用 \(Format.bytes(memory.swapUsedBytes))")
                 .help("交换空间总量：\(Format.bytes(memory.swapTotalBytes))，不计入物理内存。")
         }.font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+        if let pressure {
+            HStack(spacing: 5) {
+                Text("内存压力").foregroundStyle(.secondary)
+                switch pressure {
+                case .normal: Label("正常", systemImage: "checkmark.circle.fill").foregroundStyle(.green)
+                case .warning: Label("警告", systemImage: "exclamationmark.triangle.fill").foregroundStyle(.orange)
+                case .critical: Label("严重", systemImage: "exclamationmark.octagon.fill").foregroundStyle(.red)
+                }
+            }.font(.caption).accessibilityElement(children: .combine)
+        }
     }
 }
 

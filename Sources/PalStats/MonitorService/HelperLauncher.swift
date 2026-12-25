@@ -8,8 +8,47 @@
 // 沙盒限制：App Store 沙盒版禁止执行外部进程 → 本启动器在沙盒版必须整体禁用
 // （SensorSampler 随之保持空组，UI 自动隐藏，行为一致、不崩溃）。
 import Foundation
+import Darwin
 
 enum HelperLauncher {
+
+    /// 单次启动的取消令牌。取消与启动竞态时，启动方负责清理刚创建的进程。
+    final class Request {
+        fileprivate let done = DispatchSemaphore(value: 0)
+        private let lock = NSLock()
+        private var process: Process?
+        private var cancelled = false
+
+        var isCancelled: Bool {
+            lock.lock()
+            defer { lock.unlock() }
+            return cancelled
+        }
+
+        fileprivate func attach(_ process: Process) {
+            lock.lock()
+            let shouldStop = cancelled
+            if !shouldStop { self.process = process }
+            lock.unlock()
+            if shouldStop { Self.stop(process) }
+        }
+
+        func cancel() {
+            lock.lock()
+            let running = process
+            process = nil
+            cancelled = true
+            lock.unlock()
+            done.signal()
+            if let running { Self.stop(running) }
+        }
+
+        private static func stop(_ process: Process) {
+            if process.isRunning, process.processIdentifier > 1 {
+                _ = Darwin.kill(process.processIdentifier, SIGKILL)
+            }
+        }
+    }
 
     /// 异步读取传感器；completion 回主线程（nil = 不可用）
     static func readSensors(timeout: TimeInterval = 1.0,
@@ -36,41 +75,45 @@ enum HelperLauncher {
     }
 
     /// 同步执行（仅限后台线程调用）。任何失败路径都返回 nil，不抛错。
-    static func runSensors(timeout: TimeInterval, url: URL? = nil) -> SensorGroup? {
+    static func runSensors(timeout: TimeInterval, url: URL? = nil, request: Request = Request()) -> SensorGroup? {
         // 沙盒限制：禁止执行外部进程 → 直接返回 nil（调用方 SensorSampler 已整体停轮询，
         // 此处为防御性兜底，保证任何调用路径在沙盒下都不会拉起子进程）
-        guard AppCapabilities.canRunHelper else { return nil }
-        guard let helper = url ?? helperURL(),
-              FileManager.default.isExecutableFile(atPath: helper.path) else {
-            return nil
-        }
-
+        guard AppCapabilities.canRunHelper, timeout.isFinite, timeout > 0, !request.isCancelled else { return nil }
+        let deadline = DispatchTime.now() + timeout
         let process = Process()
-        process.executableURL = helper
-        process.arguments = ["sensors"]
         let stdout = Pipe()
-        process.standardOutput = stdout
-        process.standardError = FileHandle.nullDevice
+        let reader = stdout.fileHandleForReading
+        let fd = reader.fileDescriptor
+        let flags = fcntl(fd, F_GETFL)
+        guard flags >= 0, fcntl(fd, F_SETFL, flags | O_NONBLOCK) == 0 else { return nil }
+        defer { try? reader.close() }
 
-        do {
-            try process.run()
-        } catch {
+        // 文件检查及进程启动也计入时限；Foundation 异步回收子进程。
+        DispatchQueue.global(qos: .utility).async {
+            guard let helper = url ?? helperURL(), FileManager.default.isExecutableFile(atPath: helper.path),
+                  !request.isCancelled else { request.cancel(); return }
+            process.executableURL = helper
+            process.arguments = ["sensors"]
+            process.standardOutput = stdout
+            process.standardError = FileHandle.nullDevice
+            process.terminationHandler = { [weak request] _ in request?.done.signal() }
+            do {
+                try process.run()
+                request.attach(process)
+            } catch { request.cancel() }
+        }
+        guard request.done.wait(timeout: deadline) == .success else {
+            request.cancel()
             return nil
         }
-
-        // 看门狗：超时强杀，防止 helper 卡死拖垮采样链路
-        let watchdog = DispatchWorkItem {
-            if process.isRunning { process.terminate() }
-        }
-        DispatchQueue.global().asyncAfter(deadline: .now() + timeout, execute: watchdog)
-
-        // 读到管道关闭（进程退出或被杀）为止，再解析
-        let data = stdout.fileHandleForReading.readDataToEndOfFile()
-        process.waitUntilExit() // 回收子进程，避免僵尸
-        watchdog.cancel()
-        guard process.terminationReason == .exit, process.terminationStatus == 0 else { return nil }
-
-        return parseSensorGroup(data: data)
+        guard !request.isCancelled, process.terminationReason == .exit, process.terminationStatus == 0 else { return nil }
+        // 协议仅有两项温度和至多四台风扇。限制输出并拒绝未关闭的管道，不依赖阻塞 EOF。
+        var bytes = [UInt8](repeating: 0, count: 8193)
+        let count = bytes.withUnsafeMutableBytes { Darwin.read(fd, $0.baseAddress!, $0.count) }
+        guard count > 0, count < bytes.count else { return nil }
+        var extra: UInt8 = 0
+        guard Darwin.read(fd, &extra, 1) == 0 else { return nil }
+        return parseSensorGroup(data: Data(bytes.prefix(count)))
     }
 
     /// 解析 helper JSON 输出 → SensorGroup；格式不符/合理性过滤后为空 → nil

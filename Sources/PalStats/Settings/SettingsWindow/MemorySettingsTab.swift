@@ -8,7 +8,10 @@ struct MemoryActionSection: View {
         Section {
             Toggle("自动尝试释放文件缓存", isOn: Binding(
                 get: { settings.memoryThresholdBehavior == .autoRelease },
-                set: { settings.setMemoryThresholdBehavior($0 ? .autoRelease : .notifyOnly) }
+                set: { enabled in
+                    settings.setMemoryThresholdBehavior(enabled ? .autoRelease : .notifyOnly)
+                    if enabled { NotificationService.shared.requestAuthorizationIfNeeded() }
+                }
             ))
             if settings.memoryThresholdBehavior == .autoRelease {
                 HStack {

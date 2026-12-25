@@ -5,7 +5,7 @@
 // - CPU% = rusage user+system 时间差分 / 墙钟差分 × 100（多核进程可超 100%，与活动监视器一致）；
 //   首次读取无差分基准 → cpuPercent 为 nil，UI 显示"—"。
 //
-// 仅在面板打开或手动刷新时调用，不进采样循环。
+// 仅在面板可见时按需刷新，不进常驻采样循环。
 // 容错：单个进程读取失败（刚退出/权限）静默跳过，不报错。
 import Foundation
 import Darwin
@@ -20,7 +20,29 @@ struct ProcessItem: Identifiable, Hashable {
     let cpuPercent: Double?   // nil = 暂无差分基准
     var launchDate: Date? = nil
     var childCount = 0
-    var id: pid_t { pid }
+    var startTicks: UInt64 = 0
+    // 列表与选中项只绑定应用实例，不能绑定会随采样变化的 CPU / 内存值。
+    struct ID: Hashable {
+        let pid: pid_t
+        let launchDate: Date?
+        let executablePath: String?
+        let startTicks: UInt64
+    }
+    var id: ID { ID(pid: pid, launchDate: launchDate, executablePath: executablePath, startTicks: startTicks) }
+}
+
+/// 一次打开对应一个采样会话。串行访问基准，关闭后不复用上次 CPU 累计值。
+actor ProcessScanSession {
+    private let scan: () -> [ProcessItem]
+
+    init(scan: @escaping () -> [ProcessItem] = ProcessListProvider().scan) {
+        self.scan = scan
+    }
+
+    func read() -> [ProcessItem] {
+        guard !Task.isCancelled else { return [] }
+        return scan()
+    }
 }
 
 final class ProcessListProvider {
@@ -70,6 +92,7 @@ final class ProcessListProvider {
         var next = previousCpu
         next.removeAll(keepingCapacity: true)
         func read(_ pid: pid_t, owner: pid_t) -> ApplicationTree.Usage? {
+            guard !Task.isCancelled else { return nil }
             var info = rusage_info_current()
             // proc_pid_rusage 形参为 rusage_info_t?（指针重解释后传入）；
             // 读取失败静默跳过——降级容错，不假设一定成功。
@@ -93,6 +116,7 @@ final class ProcessListProvider {
         }
         var seen = Set<pid_t>()
         for app in applications {
+            guard !Task.isCancelled else { return [] }
             let pid = app.processIdentifier
             guard let url = app.executableURL, seen.insert(pid).inserted,
                   let usage = tree.total(for: pid, read: { read($0, owner: pid) }), !app.isTerminated else { continue }
@@ -101,7 +125,8 @@ final class ProcessListProvider {
                 name: app.localizedName ?? url.lastPathComponent,
                 executablePath: url.path,
                 memoryBytes: usage.memory,
-                cpuPercent: usage.cpu, launchDate: app.launchDate, childCount: usage.children))
+                cpuPercent: usage.cpu, launchDate: app.launchDate, childCount: usage.children,
+                startTicks: usage.started))
         }
         previousCpu = next
         return items

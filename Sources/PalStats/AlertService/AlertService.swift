@@ -22,18 +22,19 @@ final class AlertService {
     private var lastPublishedState = AlertState()
 
     // 内存阈值行为（内存设置 Tab）的独立防抖：与告警通知阈值解耦
-    private var autoReleaseOver = 0
-    private var autoReleaseActive = false
+    private var autoRelease = AlertEvaluator.Channel()
 
     /// 每份快照评估一次（主线程）。
     func evaluate(_ snapshot: MetricSnapshot) {
         let masterOn = settings.alertsMasterEnabled
+        let diskRule = settings.diskAlertRule
 
         let events = evaluator.evaluate(
             snapshot,
             cpuThreshold: masterOn && settings.cpuAlertEnabled ? settings.cpuAlertThreshold : nil,
             memoryThreshold: masterOn && settings.memoryAlertEnabled ? settings.memoryAlertThreshold : nil,
-            temperatureThreshold: masterOn && settings.temperatureAlertEnabled ? settings.temperatureAlertThreshold : nil)
+            temperatureThreshold: masterOn && settings.temperatureAlertEnabled ? settings.temperatureAlertThreshold : nil,
+            diskThreshold: diskRule)
 
         // 上升沿 → 系统通知（每轮触发只发一次）
         if events.cpuTriggered, let value = snapshot.cpu?.overallPercent {
@@ -49,7 +50,12 @@ final class AlertService {
                                body: "CPU 温度 \(String(format: "%.0f", value))°C，超过阈值 \(String(format: "%.0f", settings.temperatureAlertThreshold))°C")
         }
 
-        // 内存阈值行为（内存设置 Tab）：达到 memoryThresholdPercent 且选择「自动释放缓存」时尝试回收
+        if events.diskTriggered, let space = snapshot.diskSpace, let diskRule {
+            notifications.post(title: "PalStats：系统盘空间不足",
+                               body: "可用 \(Format.diskBytes(space.available))，低于阈值 \(diskRule.label)。")
+        }
+
+        // 自动释放使用独立阈值，不跟随通知总开关。
         evaluateMemoryAction(snapshot)
 
         // 状态变化 → 回调（图标变色）
@@ -68,26 +74,11 @@ final class AlertService {
     // MARK: - 内存自动释放（降级容错：不假设成功）
 
     private func evaluateMemoryAction(_ snapshot: MetricSnapshot) {
-        let behaviorOn = settings.memoryThresholdBehavior == .autoRelease
-        guard behaviorOn, let usage = snapshot.memory else {
-            autoReleaseOver = 0
-            autoReleaseActive = false
-            return
-        }
-        let threshold = Double(settings.memoryThresholdPercent)
-        let value = usage.usedPercent
-        if value >= threshold {
-            autoReleaseOver += 1
-            // 连续 3 次越限才行动（防抖），且每轮触发只尝试一次
-            if autoReleaseOver >= AlertEvaluator.triggerSamples, !autoReleaseActive {
-                autoReleaseActive = true
-                attemptAutoRelease(usedPercent: value)
-            }
-        } else if value <= threshold - AlertEvaluator.recoverHysteresis {
-            autoReleaseOver = 0
-            autoReleaseActive = false
-        } else {
-            autoReleaseOver = 0
+        let enabled = settings.memoryThresholdBehavior == .autoRelease && AppCapabilities.canReleaseCache
+        let value = snapshot.memory.flatMap { $0.totalBytes > 0 ? $0.usedPercent : nil }
+        let threshold = enabled ? Double(settings.memoryThresholdPercent) : nil
+        if autoRelease.observe(value, threshold: threshold) == .triggered, let value {
+            attemptAutoRelease(usedPercent: value)
         }
     }
 

@@ -13,6 +13,49 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private let alertService = AlertService()
     private var statusController: StatusItemController?
     private var cancellables = Set<AnyCancellable>()
+    private var screenOff = false
+    private var sessionInactive = false
+
+    private func updateDemand() {
+        var metrics = Set(settings.visibleMetrics)
+        if settings.diskStyle != .speed { metrics.remove(.disk) }
+        engine.configure(metrics: metrics,
+                         cpuAlert: settings.alertsMasterEnabled && settings.cpuAlertEnabled,
+                         temperatureAlert: settings.alertsMasterEnabled && settings.temperatureAlertEnabled,
+                         lowPower: ProcessInfo.processInfo.isLowPowerModeEnabled,
+                         inactive: screenOff || sessionInactive)
+    }
+
+    private func observePower() {
+        let center = NSWorkspace.shared.notificationCenter
+        for name in [NSWorkspace.willSleepNotification, NSWorkspace.didWakeNotification,
+                     NSWorkspace.screensDidSleepNotification, NSWorkspace.screensDidWakeNotification,
+                     NSWorkspace.sessionDidResignActiveNotification, NSWorkspace.sessionDidBecomeActiveNotification] {
+            center.publisher(for: name).sink { [weak self] event in
+                guard let self else { return }
+                switch event.name {
+                case NSWorkspace.willSleepNotification: self.engine.setSleeping(true); return
+                case NSWorkspace.didWakeNotification: self.engine.setSleeping(false)
+                case NSWorkspace.screensDidSleepNotification: self.screenOff = true
+                case NSWorkspace.screensDidWakeNotification: self.screenOff = false
+                case NSWorkspace.sessionDidResignActiveNotification: self.sessionInactive = true
+                case NSWorkspace.sessionDidBecomeActiveNotification: self.sessionInactive = false
+                default: break
+                }
+                self.updateDemand()
+            }.store(in: &cancellables)
+        }
+        NotificationCenter.default.publisher(for: .NSProcessInfoPowerStateDidChange)
+            .receive(on: DispatchQueue.main).sink { [weak self] _ in self?.updateDemand() }.store(in: &cancellables)
+        settings.objectWillChange.receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in self?.updateDemand() }.store(in: &cancellables)
+        updateDemand()
+    }
+
+    func applicationWillTerminate(_ notification: Notification) {
+        engine.stop()
+        engine.flushTraffic()
+    }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         // 先注册观察者，再由 refreshTier 的首次发布启动采样，避免错过首帧。
@@ -28,6 +71,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
 
         // 设置变化 → 引擎同步（刷新档位 / 趋势时长）
+        observePower()
         settings.$refreshTier
             .removeDuplicates()
             .sink { [weak self] tier in

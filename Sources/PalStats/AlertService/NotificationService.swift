@@ -14,15 +14,16 @@ final class NotificationService {
     static let shared = NotificationService()
 
     private let center = UNUserNotificationCenter.current()
-    private var hasRequestedAuthorization = false
+    static func allowed(_ status: UNAuthorizationStatus) -> Bool {
+        switch status {
+        case .authorized, .provisional, .ephemeral: return true
+        default: return false
+        }
+    }
 
     /// 温和请求通知授权（仅首次开启告警时调用；结果经 completion 回主线程）
     func requestAuthorizationIfNeeded(completion: ((Bool) -> Void)? = nil) {
-        guard !hasRequestedAuthorization else {
-            completion?(true)
-            return
-        }
-        hasRequestedAuthorization = true
+        // 每次以系统状态为准；曾发起请求不等于获得授权，且用户可能在系统设置中撤销。
         center.getNotificationSettings { settings in
             let handle = { (granted: Bool) in
                 DispatchQueue.main.async { completion?(granted) }
@@ -32,11 +33,8 @@ final class NotificationService {
                 self.center.requestAuthorization(options: [.alert]) { granted, _ in
                     handle(granted)
                 }
-            case .authorized, .provisional, .ephemeral:
-                handle(true)
             default:
-                // .denied / 未配置：静默降级，不反复请求
-                handle(false)
+                handle(Self.allowed(settings.authorizationStatus))
             }
         }
     }
@@ -50,6 +48,9 @@ final class NotificationService {
         content.sound = nil
         let request = UNNotificationRequest(
             identifier: UUID().uuidString, content: content, trigger: nil)
-        center.add(request, withCompletionHandler: nil)
+        center.getNotificationSettings { settings in
+            guard Self.allowed(settings.authorizationStatus) else { return }
+            self.center.add(request, withCompletionHandler: nil)
+        }
     }
 }

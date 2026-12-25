@@ -49,6 +49,8 @@ final class CPUSampler {
     private var previousTicks: [Int32]?
     private var topology: [CPUCluster]?
 
+    func reset() { previousTicks = nil }
+
     func sample() -> CPULoad? {
         var cpuCount: natural_t = 0
         var info: processor_info_array_t?

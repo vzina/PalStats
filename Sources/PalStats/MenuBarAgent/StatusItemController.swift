@@ -188,12 +188,12 @@ final class StatusItemController: NSObject {
             }
             if metric == .disk {
                 if settings.diskStyle != .speed {
-                    if let part = MetricStrip.Part(space: latestSnapshot.diskSpace, style: settings.diskStyle, settings: settings) {
+                    if let part = MetricStrip.Part(space: latestSnapshot.diskSpace, style: settings.diskStyle, settings: settings, alert: alerts.diskActive) {
                         parts.append(part)
                     }
                 } else if let rate = latestSnapshot.disk {
-                    appendRows(metric, [.init(.read, Format.rateShort(rate.readBytesPerSec), "88.8M"),
-                                        .init(.write, Format.rateShort(rate.writeBytesPerSec), "88.8M")])
+                    appendRows(metric, [.init(.read, Format.rateShort(rate.readBytesPerSec), "88.8M", warning: alerts.diskActive),
+                                        .init(.write, Format.rateShort(rate.writeBytesPerSec), "88.8M", warning: alerts.diskActive)])
                 }
                 continue
             }
@@ -249,7 +249,8 @@ final class StatusItemController: NSObject {
             lastStrip = strip
             lastAppearance = appearance.name
         }
-        let summary = visible.compactMap { text(for: $0, compact: false, tooltip: true) }.joined(separator: "\n")
+        var summary = visible.compactMap { text(for: $0, compact: false, tooltip: true) }.joined(separator: "\n")
+        if alerts.diskActive { summary += "\n系统盘剩余空间低于告警阈值" }
         let hint = summary.isEmpty ? "PalStats" : summary
         if button.toolTip != hint {
             button.toolTip = hint

@@ -178,6 +178,31 @@ final class AppSettings: ObservableObject {
     @Published private(set) var temperatureAlertThreshold: Double
     @Published private(set) var memoryAlertEnabled: Bool
     @Published private(set) var memoryAlertThreshold: Double
+    @Published var diskAlertEnabled: Bool {
+        didSet { defaults.set(diskAlertEnabled, forKey: SettingsKeys.diskAlertEnabled) }
+    }
+    @Published var diskAlertUnit: DiskAlertThreshold.Unit {
+        didSet { defaults.set(diskAlertUnit.rawValue, forKey: SettingsKeys.diskAlertUnit) }
+    }
+    @Published private var diskAlertPercent: Int
+    @Published private var diskAlertGB: Int
+    var diskAlertValue: Int {
+        get { diskAlertUnit == .percent ? diskAlertPercent : diskAlertGB }
+        set {
+            switch diskAlertUnit {
+            case .percent:
+                diskAlertPercent = min(99, max(1, newValue))
+                defaults.set(diskAlertPercent, forKey: SettingsKeys.diskAlertPercent)
+            case .gigabytes:
+                diskAlertGB = min(1000, max(1, newValue))
+                defaults.set(diskAlertGB, forKey: SettingsKeys.diskAlertGB)
+            }
+        }
+    }
+    var diskAlertRule: DiskAlertThreshold? {
+        guard alertsMasterEnabled && diskAlertEnabled else { return nil }
+        return DiskAlertThreshold(unit: diskAlertUnit, value: diskAlertValue)
+    }
 
     // MARK: 通用设置
     /// 开机自启（SMAppService 注册在后续批次落地，此处先持久化开关状态）
@@ -238,6 +263,10 @@ final class AppSettings: ObservableObject {
         temperatureAlertThreshold = defaults.object(forKey: SettingsKeys.temperatureAlertThreshold) as? Double ?? SettingsDefaults.temperatureAlertThreshold
         memoryAlertEnabled = defaults.object(forKey: SettingsKeys.memoryAlertEnabled) as? Bool ?? SettingsDefaults.memoryAlertEnabled
         memoryAlertThreshold = defaults.object(forKey: SettingsKeys.memoryAlertThreshold) as? Double ?? SettingsDefaults.memoryAlertThreshold
+        diskAlertEnabled = defaults.object(forKey: SettingsKeys.diskAlertEnabled) as? Bool ?? SettingsDefaults.diskAlertEnabled
+        diskAlertUnit = defaults.string(forKey: SettingsKeys.diskAlertUnit).flatMap(DiskAlertThreshold.Unit.init(rawValue:)) ?? .percent
+        diskAlertPercent = min(99, max(1, defaults.object(forKey: SettingsKeys.diskAlertPercent) as? Int ?? SettingsDefaults.diskAlertPercent))
+        diskAlertGB = min(1000, max(1, defaults.object(forKey: SettingsKeys.diskAlertGB) as? Int ?? SettingsDefaults.diskAlertGB))
 
         launchAtLogin = defaults.object(forKey: SettingsKeys.launchAtLogin) as? Bool ?? SettingsDefaults.launchAtLogin
     }

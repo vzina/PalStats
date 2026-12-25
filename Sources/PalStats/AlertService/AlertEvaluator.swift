@@ -1,38 +1,70 @@
-// 告警评估器：阈值判断 + 防抖（连续 N 次越限才触发，跌破滞回带才恢复）。
-//
-// 设计：
-// - 纯函数式评估：阈值以参数传入（nil = 该指标告警关闭），不依赖 AppSettings 单例，
-//   便于单元测试与「迭代告警」时扩展更多指标；
-// - 防抖：避免指标在阈值附近波动时告警闪烁/通知刷屏；
-// - 滞回：恢复需跌破「阈值 - 2 个百分点」，与触发条件错开；
-// - 产品要求：告警默认全部关闭（由调用方传 nil 实现），不做阻塞弹窗。
 import Foundation
 
-/// 当前告警状态（驱动菜单栏图标着色）
 struct AlertState: Equatable {
     var cpuActive = false
     var memoryActive = false
     var temperatureActive = false
-    var anyActive: Bool { cpuActive || memoryActive || temperatureActive }
+    var diskActive = false
+    var anyActive: Bool { cpuActive || memoryActive || temperatureActive || diskActive }
+}
+
+/// 剩余容量使用十进制 GB，与磁盘容量显示口径一致。
+struct DiskAlertThreshold: Equatable {
+    enum Unit: String { case percent, gigabytes }
+    let unit: Unit
+    let value: Int
+
+    func remaining(_ space: DiskSpace) -> Double {
+        switch unit {
+        case .percent: return 100 * Double(space.available) / Double(space.total)
+        case .gigabytes: return Double(space.available) / 1_000_000_000
+        }
+    }
+
+    var label: String { unit == .percent ? "\(value)%" : "\(value) GB" }
 }
 
 final class AlertEvaluator {
-
-    /// 连续越限采样数达到该值 → 触发告警（防抖）
     static let triggerSamples = 3
-    /// 连续低于滞回带采样数达到该值 → 恢复（防抖）
     static let recoverSamples = 3
-    /// 恢复滞回：跌破 阈值-2 才认定恢复，避免临界闪烁
     static let recoverHysteresis = 2.0
 
-    private var cpuOver = 0, cpuUnder = 0
-    private var memoryOver = 0, memoryUnder = 0
-    private var tempOver = 0, tempUnder = 0
+    /// 仅在状态真正改变时产生事件。缺测打断连续计数，不把缺测当作恢复。
+    struct Channel {
+        enum Edge { case none, triggered, recovered }
+        private(set) var active = false
+        private var count = 0
+        private var previousThreshold: Double?
+
+        mutating func observe(_ value: Double?, threshold: Double?, low: Bool = false,
+                              margin: Double = AlertEvaluator.recoverHysteresis) -> Edge {
+            guard let threshold else { self = Channel(); return .none }
+            if previousThreshold != threshold {
+                count = 0
+                previousThreshold = threshold
+            }
+            guard let value, value.isFinite else { count = 0; return .none }
+            let crossing = low ? value < threshold : value >= threshold
+            let recovering = low ? value >= threshold + margin : value <= threshold - margin
+            guard active ? recovering : crossing else { count = 0; return .none }
+            count += 1
+            guard count >= (active ? AlertEvaluator.recoverSamples : AlertEvaluator.triggerSamples) else { return .none }
+            count = 0
+            active.toggle()
+            return active ? .triggered : .recovered
+        }
+    }
+
+    private var cpu = Channel(), memory = Channel(), temperature = Channel(), disk = Channel()
     private var lastTemperatureSample: Date?
+    private var lastDiskSample: UUID?
+    private var lastDiskRule: DiskAlertThreshold?
 
-    private(set) var state = AlertState()
+    var state: AlertState {
+        AlertState(cpuActive: cpu.active, memoryActive: memory.active,
+                   temperatureActive: temperature.active, diskActive: disk.active)
+    }
 
-    /// 单次评估产生的边沿事件（上升沿 → 发通知；下降沿 → 仅状态复位）
     struct Events {
         var cpuTriggered = false
         var cpuRecovered = false
@@ -40,79 +72,61 @@ final class AlertEvaluator {
         var memoryRecovered = false
         var temperatureTriggered = false
         var temperatureRecovered = false
+        var diskTriggered = false
+        var diskRecovered = false
         var hasAnyEvent: Bool {
             cpuTriggered || cpuRecovered || memoryTriggered || memoryRecovered
-                || temperatureTriggered || temperatureRecovered
+                || temperatureTriggered || temperatureRecovered || diskTriggered || diskRecovered
         }
     }
 
-    /// 评估一份快照。阈值参数为 nil 表示该指标告警关闭（默认全关）。
-    /// 数据缺失（如传感器为空）时保持当前状态不变，不误报也不误恢复。
     func evaluate(_ snapshot: MetricSnapshot,
                   cpuThreshold: Double?,
                   memoryThreshold: Double?,
-                  temperatureThreshold: Double?) -> Events {
+                  temperatureThreshold: Double?,
+                  diskThreshold: DiskAlertThreshold? = nil) -> Events {
         var events = Events()
+        let cpuEdge: Channel.Edge = snapshot.reusedSamples.contains(.cpu) && cpuThreshold != nil
+            ? .none : cpu.observe(snapshot.cpu?.overallPercent, threshold: cpuThreshold)
+        events.cpuTriggered = cpuEdge == .triggered
+        events.cpuRecovered = cpuEdge == .recovered
+        let usage = snapshot.memory.flatMap { $0.totalBytes > 0 ? $0.usedPercent : nil }
+        let memoryEdge = memory.observe(usage, threshold: memoryThreshold)
+        events.memoryTriggered = memoryEdge == .triggered
+        events.memoryRecovered = memoryEdge == .recovered
 
-        // CPU：0...100 百分比
-        if let threshold = cpuThreshold, let value = snapshot.cpu?.overallPercent {
-            evaluateChannel(value: value, threshold: threshold,
-                            over: &cpuOver, under: &cpuUnder, active: &state.cpuActive)
-            if state.cpuActive && cpuOver == Self.triggerSamples { events.cpuTriggered = true }
-            if !state.cpuActive && cpuUnder == Self.recoverSamples { events.cpuRecovered = true }
-        } else if cpuThreshold == nil {
-            resetChannel(&cpuOver, &cpuUnder, active: &state.cpuActive)
-        }
-
-        // 内存：usedPercent
-        if let threshold = memoryThreshold, let value = snapshot.memory?.usedPercent {
-            evaluateChannel(value: value, threshold: threshold,
-                            over: &memoryOver, under: &memoryUnder, active: &state.memoryActive)
-            if state.memoryActive && memoryOver == Self.triggerSamples { events.memoryTriggered = true }
-            if !state.memoryActive && memoryUnder == Self.recoverSamples { events.memoryRecovered = true }
-        } else if memoryThreshold == nil {
-            resetChannel(&memoryOver, &memoryUnder, active: &state.memoryActive)
-        }
-
-        // 只统计独立的 CPU 读数；GPU 或缓存重复推送不参与超温防抖。
-        if let threshold = temperatureThreshold,
-           let value = snapshot.sensors.cpuTemperature?.value {
-            guard lastTemperatureSample != snapshot.sensors.sampledAt else { return events }
-            lastTemperatureSample = snapshot.sensors.sampledAt
-            let wasActive = state.temperatureActive
-            evaluateChannel(value: value, threshold: threshold,
-                            over: &tempOver, under: &tempUnder, active: &state.temperatureActive)
-            events.temperatureTriggered = !wasActive && state.temperatureActive
-            events.temperatureRecovered = wasActive && !state.temperatureActive
+        // 温度与容量各自独立去重：缓存温度不能提前结束磁盘评估。
+        if let threshold = temperatureThreshold, let value = snapshot.sensors.cpuTemperature?.value {
+            if lastTemperatureSample != snapshot.sensors.sampledAt {
+                lastTemperatureSample = snapshot.sensors.sampledAt
+                let edge = temperature.observe(value, threshold: threshold)
+                events.temperatureTriggered = edge == .triggered
+                events.temperatureRecovered = edge == .recovered
+            }
         } else {
             lastTemperatureSample = nil
-            resetChannel(&tempOver, &tempUnder, active: &state.temperatureActive)
+            temperature = Channel()
         }
 
+        if lastDiskRule != diskThreshold {
+            lastDiskRule = diskThreshold
+            disk = Channel()
+            lastDiskSample = nil
+        }
+        if let rule = diskThreshold {
+            guard let space = snapshot.diskSpace else {
+                _ = disk.observe(nil, threshold: Double(rule.value))
+                return events
+            }
+            if lastDiskSample != space.sampleID {
+                lastDiskSample = space.sampleID
+                let margin = rule.unit == .percent ? min(2, 100 - rule.value) : 1
+                let edge = disk.observe(rule.remaining(space), threshold: Double(rule.value),
+                                        low: true, margin: Double(margin))
+                events.diskTriggered = edge == .triggered
+                events.diskRecovered = edge == .recovered
+            }
+        }
         return events
-    }
-
-    /// 单指标通道状态机：越限计数 / 恢复计数 / 激活态
-    private func evaluateChannel(value: Double, threshold: Double,
-                                 over: inout Int, under: inout Int, active: inout Bool) {
-        if value >= threshold {
-            over += 1
-            under = 0
-            if over >= Self.triggerSamples { active = true }
-        } else if value <= threshold - Self.recoverHysteresis {
-            under += 1
-            over = 0
-            if under >= Self.recoverSamples { active = false }
-        } else {
-            // 处于滞回带内：计数清零，状态保持
-            over = 0
-            under = 0
-        }
-    }
-
-    private func resetChannel(_ over: inout Int, _ under: inout Int, active: inout Bool) {
-        over = 0
-        under = 0
-        active = false
     }
 }

@@ -1,71 +1,66 @@
-// 传感器采样器：后台轮询随包 Helper（SMC 温度/风扇），缓存结果供引擎同步读取。
-//
-// 降级策略（用户确认，必须遵守）：
-// - 温度/风扇为 SharedHelper 依赖的可选能力；
-// - Helper 缺失 / 读取失败 / 超时（1s）→ 保持空 SensorGroup → UI 自动隐藏，绝不崩溃、不刷屏报错；
-// - 正常轮询周期 15s（温度/风扇变化慢，低频轮询控制自身占用）；
-//   失败后周期翻倍退避（上限 120s），成功后恢复 15s。
-//
-// 线程模型：轮询在 utility 队列；缓存读写用 NSLock 保护；
-// sample() 由引擎采样队列同步调用，只返回缓存、绝不阻塞等子进程。
 import Foundation
 
+/// 仅在有需求时轮询。锁只保护调度状态和缓存，不在锁内等待 Helper。
 final class SensorSampler {
+    typealias Reader = (HelperLauncher.Request) -> SensorGroup?
+    private let read: Reader
+    private let queue = DispatchQueue(label: "com.palstats.sensor", qos: .utility)
+    private let lock = NSLock()
+    private var cachedGroup = SensorGroup(temperatures: [], fans: [])
+    private var enabled = false
+    private var lowPower = false
+    private var failures = 0
+    private var timer: DispatchSourceTimer?
+    private var request: HelperLauncher.Request?
+    private var generation: UInt64 = 0
 
     var helperAvailable: Bool { !sample().isEmpty }
 
-    private static let normalInterval: TimeInterval = 15
-    private static let maxBackoffInterval: TimeInterval = 120
-
-    private let lock = NSLock()
-    private var cachedGroup = SensorGroup(temperatures: [], fans: [])
-    private var currentInterval = normalInterval
-    private var timer: DispatchSourceTimer?
-    private let queue = DispatchQueue(label: "com.palstats.sensor", qos: .utility)
-
-    init(autoStart: Bool = true) {
+    init(autoStart: Bool = true, read: @escaping Reader = { HelperLauncher.runSensors(timeout: 1, request: $0) }) {
+        self.read = read
         if autoStart { start() }
     }
 
-    deinit { timer?.cancel() }
+    deinit { stop() }
 
-    func start() {
-        // 沙盒限制：禁止执行外部进程（Helper）→ 传感器能力整体关闭，缓存恒为空组，
-        // UI（菜单栏温度/风扇项、面板图表、硬件区）自动隐藏——降级策略统一生效
-        guard AppCapabilities.canRunHelper else { return }
-        queue.async { [weak self] in
-            guard let self else { return }
-            self.scheduleTimer(interval: self.currentInterval)
-            self.refresh()
+    func start() { setDemand(enabled: true, lowPower: false) }
+    func stop() { setDemand(enabled: false, lowPower: false) }
+
+    func setDemand(enabled requested: Bool, lowPower: Bool) {
+        let active = requested && AppCapabilities.canRunHelper
+        lock.lock()
+        defer { lock.unlock() }
+        if !active {
+            enabled = false
+            generation &+= 1
+            timer?.cancel()
+            timer = nil
+            request?.cancel()
+            request = nil
+            failures = 0
+            cachedGroup = SensorGroup(temperatures: [], fans: [])
+            return
         }
+        guard !enabled || self.lowPower != lowPower else { return }
+        let first = !enabled
+        enabled = true
+        self.lowPower = lowPower
+        // 已经在读取时只更新策略，完成时使用新的周期，不重复拉起进程。
+        if request == nil { scheduleLocked(after: first ? 0 : interval) }
     }
 
-    func stop() {
-        queue.async { [weak self] in
-            self?.timer?.cancel()
-            self?.timer = nil
-        }
+    private var interval: TimeInterval {
+        min(120, (lowPower ? 30.0 : 15.0) * Double(1 << failures))
     }
 
-    /// 同步返回缓存的传感器组（引擎采样队列调用；不阻塞、不触发子进程）
     func sample() -> SensorGroup {
         lock.lock()
         defer { lock.unlock() }
-        if -cachedGroup.sampledAt.timeIntervalSinceNow > Self.normalInterval * 2 {
+        let age = -cachedGroup.sampledAt.timeIntervalSinceNow
+        guard age >= 0, age <= (lowPower ? 60 : 30) else {
             return SensorGroup(temperatures: [], fans: [])
         }
         return cachedGroup
-    }
-
-    // MARK: - 私有
-
-    private func scheduleTimer(interval: TimeInterval) {
-        timer?.cancel()
-        let timer = DispatchSource.makeTimerSource(queue: queue)
-        timer.schedule(deadline: .now() + interval, repeating: interval)
-        timer.setEventHandler { [weak self] in self?.refresh() }
-        timer.resume()
-        self.timer = timer
     }
 
     func updateCache(_ group: SensorGroup?) {
@@ -74,11 +69,40 @@ final class SensorSampler {
         cachedGroup = group ?? SensorGroup(temperatures: [], fans: [])
     }
 
-    private func refresh() {
-        // 独立串行队列上读取，失败立即清空旧值，保持退避；不阻塞主采样引擎。
-        let group = HelperLauncher.runSensors(timeout: 1)
-        updateCache(group)
-        currentInterval = group == nil ? min(currentInterval * 2, Self.maxBackoffInterval) : Self.normalInterval
-        scheduleTimer(interval: currentInterval)
+    // 一次性定时器；取消后即使已有排队事件，也无法重新启动轮询。
+    private func scheduleLocked(after delay: TimeInterval) {
+        timer?.cancel()
+        generation &+= 1
+        let id = generation
+        let timer = DispatchSource.makeTimerSource(queue: queue)
+        timer.schedule(deadline: .now() + delay, leeway: .milliseconds(delay == 0 ? 0 : 500))
+        timer.setEventHandler { [weak self, read] in
+            guard let token = self?.begin(id) else { return }
+            let result = read(token)
+            self?.finish(token, result)
+        }
+        self.timer = timer
+        timer.resume()
+    }
+
+    private func begin(_ id: UInt64) -> HelperLauncher.Request? {
+        lock.lock()
+        defer { lock.unlock() }
+        guard enabled, generation == id, request == nil else { return nil }
+        timer?.cancel()
+        timer = nil
+        let token = HelperLauncher.Request()
+        request = token
+        return token
+    }
+
+    private func finish(_ token: HelperLauncher.Request, _ group: SensorGroup?) {
+        lock.lock()
+        defer { lock.unlock() }
+        guard enabled, request === token else { return }
+        request = nil
+        cachedGroup = group ?? SensorGroup(temperatures: [], fans: [])
+        failures = cachedGroup.isEmpty ? min(3, failures + 1) : 0
+        scheduleLocked(after: interval)
     }
 }

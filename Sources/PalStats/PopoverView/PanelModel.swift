@@ -7,6 +7,17 @@ final class PanelModel: ObservableObject {
         case cpu = "CPU", memory = "内存", download = "下载", upload = "上传"
         case read = "读取", write = "写入", temperature = "温度", fan = "转速"
 
+        var metric: MetricID {
+            switch self {
+            case .cpu: return .cpu
+            case .memory: return .memory
+            case .download, .upload: return .network
+            case .read, .write: return .disk
+            case .temperature: return .temperature
+            case .fan: return .fan
+            }
+        }
+
         func value(in sample: MetricSnapshot) -> Double? {
             switch self {
             case .cpu: return sample.cpu?.overallPercent
@@ -32,6 +43,7 @@ final class PanelModel: ObservableObject {
     var points: [TrendPoint] { frame.points }
 
     private let engine: MonitorEngine
+    @Published private(set) var isVisible = false
     private var snapshotToken: UUID?
     private var preferred = Series.cpu
 
@@ -40,7 +52,8 @@ final class PanelModel: ObservableObject {
 
     func start() {
         guard snapshotToken == nil else { return }
-        engine.refreshSpaceOnOpen()
+        isVisible = true
+        engine.setPanelVisible(true)
         snapshotToken = engine.addSnapshotObserver { [weak self] _ in
             guard let self, self.snapshotToken != nil else { return }
             self.refresh()
@@ -52,6 +65,8 @@ final class PanelModel: ObservableObject {
         guard let token = snapshotToken else { return }
         snapshotToken = nil
         engine.removeSnapshotObserver(token)
+        engine.setPanelVisible(false)
+        isVisible = false
     }
 
     func select(_ series: Series) {
@@ -67,7 +82,7 @@ final class PanelModel: ObservableObject {
             let latest = engine.latest
             let active = requested.value(in: latest) != nil ? requested :
                 (Series.allCases.first { $0.value(in: latest) != nil } ?? requested)
-            return Frame(snapshot: latest, selection: active, points: store.series(active.value(in:)))
+            return Frame(snapshot: latest, selection: active, points: store.series(metric: active.metric, active.value(in:)))
         }
     }
 }

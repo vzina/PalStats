@@ -41,11 +41,12 @@ final class TrendStore {
     }
 
     // 只提取选中指标。缺测点跳过，不把缺测画成零。
-    func series(_ value: (MetricSnapshot) -> Double?) -> [TrendPoint] {
+    func series(metric: MetricID? = nil, _ value: (MetricSnapshot) -> Double?) -> [TrendPoint] {
         var result: [TrendPoint] = []
         result.reserveCapacity(snapshots.count)
         var gap = true
         for snapshot in snapshots {
+            if let metric, snapshot.reusedSamples.contains(metric) { continue }
             guard let number = value(snapshot), number.isFinite else { gap = true; continue }
             // 正常采样最慢为 5 秒；睡眠唤醒或读取中断时不跨空白连线。
             if let last = result.last, snapshot.timestamp.timeIntervalSince(last.time) > 8 { gap = true }

@@ -8,13 +8,18 @@ import SwiftUI
 
 struct AlertsSettingsTab: View {
     @ObservedObject private var settings = AppSettings.shared
+    @State private var notificationDenied = false
 
     var body: some View {
         Form {
             Section {
                 Toggle("启用指标告警", isOn: masterBinding)
-                Text("连续 3 次达到阈值时，菜单栏标红并发送一次通知。")
+                Text("连续 3 次越限时菜单栏标红，获授权后发送一次通知。")
                     .font(.caption).foregroundStyle(.secondary)
+                if settings.alertsMasterEnabled && notificationDenied {
+                    Text("未获得通知权限。可在系统设置 → 通知中允许 PalStats。")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
             }
 
             if settings.alertsMasterEnabled {
@@ -46,9 +51,26 @@ struct AlertsSettingsTab: View {
                         value: bindingForTemperatureThreshold,
                         range: 60...100,
                         suffix: "°C")
-                    Text("约每 15 秒读取一次，无数据时跳过。")
+                    Text("通常每 15 秒读取一次，节能时为 30 秒，无数据时跳过。")
                         .font(.caption2)
                         .foregroundStyle(.tertiary)
+                }
+
+                Toggle("系统盘剩余空间告警", isOn: $settings.diskAlertEnabled)
+                if settings.diskAlertEnabled {
+                    HStack {
+                        Text("可用空间低于")
+                        Spacer()
+                        Stepper("\(settings.diskAlertValue)", value: $settings.diskAlertValue,
+                                in: 1...(settings.diskAlertUnit == .percent ? 99 : 1000))
+                            .monospacedDigit().fixedSize()
+                        Picker("单位", selection: $settings.diskAlertUnit) {
+                            Text("%").tag(DiskAlertThreshold.Unit.percent)
+                            Text("GB").tag(DiskAlertThreshold.Unit.gigabytes)
+                        }.labelsHidden().pickerStyle(.segmented).frame(width: 90)
+                    }
+                    Text("通常每分钟检查一次，只计算新的容量读数。")
+                        .font(.caption).foregroundStyle(.secondary)
                 }
             } header: {
                 Text("指标与阈值")
@@ -80,8 +102,9 @@ struct AlertsSettingsTab: View {
             set: { newValue in
                 settings.setAlertsMasterEnabled(newValue)
                 if newValue {
-                    // 温和引导：请求一次通知授权，可拒绝（单例，内部去重）
-                    NotificationService.shared.requestAuthorizationIfNeeded()
+                    NotificationService.shared.requestAuthorizationIfNeeded { granted in
+                        notificationDenied = !granted
+                    }
                 }
             }
         )
