@@ -1,4 +1,4 @@
-// 只列普通应用主进程，不累计辅助进程用量。退出需通过白名单检查和二次确认。
+// 每个普通应用实例一行，资源包含可归属子进程；退出只针对主应用。
 import SwiftUI
 
 struct ProcessListView: View {
@@ -7,7 +7,7 @@ struct ProcessListView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 8) {
-                sortButton("应用主进程", .name)
+                sortButton("应用名称", .name)
                 Button(action: model.refresh) { Image(systemName: "arrow.clockwise") }
                     .buttonStyle(.borderless).disabled(model.isLoading).help("刷新进程列表").accessibilityLabel("刷新进程列表")
                 Spacer(minLength: 0)
@@ -19,7 +19,7 @@ struct ProcessListView: View {
                 ForEach(model.processes) { item in
                     HStack(spacing: 8) {
                         Text(item.name)
-                            .help("\(item.name) · PID \(item.pid)\n仅统计主进程，不含子进程。")
+                            .help("\(item.name) · 主进程 PID \(item.pid)\n已计入 \(item.childCount) 个子进程。内存为各进程占用估算之和。")
                             .lineLimit(1)
                             .truncationMode(.middle)
                         Spacer()
@@ -47,11 +47,11 @@ struct ProcessListView: View {
                         .controlSize(.small)
                         .disabled(model.selection == nil)
                     Spacer()
-                    Text("CPU 和内存不含子进程")
+                    Text("含可归属的子进程")
                         .font(.caption2)
                         .foregroundStyle(.tertiary)
                 } else {
-                    Text("沙盒版：进程列表只读（系统限制）")
+                    Text("沙盒版只读，仅统计可读取的进程")
                         .font(.caption2)
                         .foregroundStyle(.tertiary)
                     Spacer()

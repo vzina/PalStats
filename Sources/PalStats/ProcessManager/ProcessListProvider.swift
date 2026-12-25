@@ -1,7 +1,7 @@
-// 仅采样当前桌面会话的常规应用主进程，不累加 Helper、渲染进程等子进程。
+// 每个常规应用实例一行，汇总可读的同用户子进程；退出目标仍然只取主进程。
 //
 // 口径说明（诚实标注）：
-// - 内存 = phys_footprint（与活动监视器"内存"口径接近）；
+// - 内存为各进程 phys_footprint 之和，不等同于去重后的物理内存；
 // - CPU% = rusage user+system 时间差分 / 墙钟差分 × 100（多核进程可超 100%，与活动监视器一致）；
 //   首次读取无差分基准 → cpuPercent 为 nil，UI 显示"—"。
 //
@@ -19,6 +19,7 @@ struct ProcessItem: Identifiable, Hashable {
     let memoryBytes: UInt64
     let cpuPercent: Double?   // nil = 暂无差分基准
     var launchDate: Date? = nil
+    var childCount = 0
     var id: pid_t { pid }
 }
 
@@ -52,7 +53,7 @@ final class ProcessListProvider {
     }
 
     /// 进程重启后即使 PID 复用也要重新建立基准。
-    private var previousCpu: [pid_t: (ticks: UInt64, start: UInt64, time: UInt64)] = [:]
+    private var previousCpu: [pid_t: (ticks: UInt64, start: UInt64, time: UInt64, owner: pid_t)] = [:]
 
     /// 排序只针对可读取的主进程。
     func refresh(sortBy: SortOrder, limit: Int = 100) -> [ProcessItem] {
@@ -60,15 +61,15 @@ final class ProcessListProvider {
     }
 
     func scan() -> [ProcessItem] {
-        // 不按名称或父 PID 猜测应用身份；最小化、隐藏的常规应用依然保留。
-        let applications = NSWorkspace.shared.runningApplications
+        let applications = NSWorkspace.shared.runningApplications.filter {
+            $0.activationPolicy == .regular && !$0.isTerminated && $0.processIdentifier > 1
+        }
+        let roots = Set(applications.map(\.processIdentifier))
+        let tree = ApplicationTree(roots: roots, parents: ApplicationTree.currentUserParents())
         var items: [ProcessItem] = []
-        var seenPids = Set<pid_t>()
-
-        for app in applications where app.activationPolicy == .regular && !app.isTerminated {
-            let pid = app.processIdentifier
-            guard pid > 1, let url = app.executableURL, seenPids.insert(pid).inserted else { continue }
-
+        var next = previousCpu
+        next.removeAll(keepingCapacity: true)
+        func read(_ pid: pid_t, owner: pid_t) -> ApplicationTree.Usage? {
             var info = rusage_info_current()
             // proc_pid_rusage 形参为 rusage_info_t?（指针重解释后传入）；
             // 读取失败静默跳过——降级容错，不假设一定成功。
@@ -77,29 +78,32 @@ final class ProcessListProvider {
                     proc_pid_rusage(pid, RUSAGE_INFO_CURRENT, $0)
                 }
             }
-            guard result == 0, !app.isTerminated else { continue }
+            guard result == 0 else { return nil }
 
             // rusage 的 CPU 时间与 mach_absolute_time 使用相同的 Mach 时间单位。
             let now = mach_absolute_time()
             let busy = info.ri_user_time &+ info.ri_system_time
             var cpuPercent: Double?
-            if let previous = previousCpu[pid], previous.start == info.ri_proc_start_abstime,
+            if let previous = previousCpu[pid], previous.start == info.ri_proc_start_abstime, previous.owner == owner,
                busy >= previous.ticks, now > previous.time {
                 cpuPercent = Double(busy - previous.ticks) / Double(now - previous.time) * 100
             }
-            previousCpu[pid] = (busy, info.ri_proc_start_abstime, now)
-
+            next[pid] = (busy, info.ri_proc_start_abstime, now, owner)
+            return .init(memory: info.ri_phys_footprint, cpu: cpuPercent, started: info.ri_proc_start_abstime)
+        }
+        var seen = Set<pid_t>()
+        for app in applications {
+            let pid = app.processIdentifier
+            guard let url = app.executableURL, seen.insert(pid).inserted,
+                  let usage = tree.total(for: pid, read: { read($0, owner: pid) }), !app.isTerminated else { continue }
             items.append(ProcessItem(
                 pid: pid,
                 name: app.localizedName ?? url.lastPathComponent,
                 executablePath: url.path,
-                memoryBytes: info.ri_phys_footprint,
-                cpuPercent: cpuPercent, launchDate: app.launchDate))
+                memoryBytes: usage.memory,
+                cpuPercent: usage.cpu, launchDate: app.launchDate, childCount: usage.children))
         }
-
-        // 清理已退出进程的基准，防止字典无限增长
-        previousCpu = previousCpu.filter { seenPids.contains($0.key) }
-
+        previousCpu = next
         return items
     }
 
