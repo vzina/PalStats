@@ -22,12 +22,40 @@ final class DiskSpaceTests: XCTestCase {
             return calls == 2 ? nil : DiskSpace(total: 100, available: 25)
         }
         XCTAssertNotNil(sampler.sample(now: now))
-        XCTAssertNotNil(sampler.sample(now: now.addingTimeInterval(9), opening: true))
+        XCTAssertNotNil(sampler.sample(now: now.addingTimeInterval(9), interval: 10))
         XCTAssertNotNil(sampler.sample(now: now.addingTimeInterval(59)))
         XCTAssertNil(sampler.sample(now: now.addingTimeInterval(60)))
         XCTAssertNil(sampler.sample(now: now.addingTimeInterval(61)))
-        XCTAssertNotNil(sampler.sample(now: now.addingTimeInterval(70), opening: true))
+        XCTAssertNotNil(sampler.refresh(now: now.addingTimeInterval(62)))
         XCTAssertEqual(calls, 3)
+    }
+
+    func testDisplayAndAlertCadence() {
+        let start = Date()
+        var calls = 0
+        let sampler = DiskSpaceSampler { calls += 1; return DiskSpace(total: 100, available: 5) }
+        let evaluator = AlertEvaluator()
+        var demand = SamplingDemand()
+        for second in 0...120 {
+            let now = start.addingTimeInterval(Double(second))
+            demand.visible = second < 30
+            demand.showSpace = second < 60
+            var snapshot = MetricSnapshot.empty
+            snapshot.diskSpace = sampler.sample(now: now, interval: demand.spaceInterval, alert: true)
+            snapshot.diskAlertDue = sampler.alertDue
+            XCTAssertEqual(sampler.alertDue, second % 60 == 0)
+            let result = evaluator.evaluate(snapshot, cpuThreshold: nil, memoryThreshold: nil,
+                                            temperatureThreshold: nil, diskThreshold: .init(unit: .percent, value: 10))
+            XCTAssertEqual(result.diskTriggered, second == 120)
+            if second == 29 { XCTAssertEqual(calls, 6) }
+            if second == 59 { XCTAssertEqual(calls, 9) }
+            if second == 61 || second == 62 { _ = sampler.refresh(now: now) }
+        }
+        XCTAssertEqual(calls, 13)
+        _ = sampler.sample(now: start.addingTimeInterval(300), interval: nil)
+        XCTAssertEqual(calls, 13)
+        _ = sampler.sample(now: start.addingTimeInterval(301), interval: nil, force: true)
+        XCTAssertEqual(calls, 14)
     }
 
     @MainActor

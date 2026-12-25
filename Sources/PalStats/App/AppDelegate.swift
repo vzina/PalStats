@@ -18,12 +18,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private func updateDemand() {
         var metrics = Set(settings.visibleMetrics)
+        let showSpace = metrics.contains(.disk) && settings.diskStyle != .speed
         if settings.diskStyle != .speed { metrics.remove(.disk) }
         engine.configure(metrics: metrics,
                          cpuAlert: settings.alertsMasterEnabled && settings.cpuAlertEnabled,
                          temperatureAlert: settings.alertsMasterEnabled && settings.temperatureAlertEnabled,
                          lowPower: ProcessInfo.processInfo.isLowPowerModeEnabled,
-                         inactive: screenOff || sessionInactive)
+                         inactive: screenOff || sessionInactive, showSpace: showSpace,
+                         diskAlert: settings.diskAlertRule != nil)
     }
 
     private func observePower() {

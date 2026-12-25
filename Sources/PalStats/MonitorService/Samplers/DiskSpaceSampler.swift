@@ -33,11 +33,20 @@ final class DiskSpaceSampler {
         self.read = read
     }
 
-    func sample(now: Date, opening: Bool = false) -> DiskSpace? {
-        if let lastRead {
-            let age = now.timeIntervalSince(lastRead)
-            if age >= 0 && age < (opening ? 10 : 60) { return cached }
+    private var lastAlert: Date?
+    private(set) var alertDue = false
+
+    // 显示与告警共用一次磁盘读取，但打开面板不会推进告警时钟。
+    func sample(now: Date, interval: TimeInterval? = 60, alert: Bool = false, force: Bool = false) -> DiskSpace? {
+        if !alert { lastAlert = nil }
+        alertDue = alert && SamplingDemand.due(&lastAlert, now, 60)
+        guard force || alertDue || (interval.map { SamplingDemand.due(&lastRead, now, $0) } ?? false) else {
+            return cached
         }
+        return refresh(now: now)
+    }
+
+    func refresh(now: Date) -> DiskSpace? {
         lastRead = now
         cached = read()
         cached?.sampleID = UUID()
@@ -47,9 +56,11 @@ final class DiskSpaceSampler {
     private static func systemVolume() -> DiskSpace? {
         // macOS 13+ 启动盘的可写数据卷；APFS 共享空间只读一次，不累加各卷。
         // 使用当前可用容量，不预先算入可清除文件，可能与 Finder 的估算不同。
-        let url = URL(fileURLWithPath: "/System/Volumes/Data", isDirectory: true)
-        guard let values = try? url.resourceValues(forKeys: [.volumeTotalCapacityKey, .volumeAvailableCapacityKey]),
-              let total = values.volumeTotalCapacity, let free = values.volumeAvailableCapacity else { return nil }
-        return DiskSpace(total: Int64(total), available: Int64(free))
+        var stats = statfs()
+        guard statfs("/System/Volumes/Data", &stats) == 0 else { return nil }
+        let block = UInt64(stats.f_bsize)
+        guard block > 0, stats.f_blocks <= UInt64(Int64.max) / block,
+              stats.f_bavail <= stats.f_blocks else { return nil }
+        return DiskSpace(total: Int64(stats.f_blocks * block), available: Int64(stats.f_bavail * block))
     }
 }

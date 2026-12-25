@@ -104,14 +104,16 @@ final class MonitorEngine {
         source.setEventHandler { [weak self] in self?.tick() }
         timer = source
         source.resume()
-        if first { tick() }
+        if first { tick(forceSpace: true) }
     }
 
-    func configure(metrics: Set<MetricID>, cpuAlert: Bool, temperatureAlert: Bool, lowPower: Bool, inactive: Bool) {
+    func configure(metrics: Set<MetricID>, cpuAlert: Bool, temperatureAlert: Bool, lowPower: Bool, inactive: Bool,
+                   showSpace: Bool = false, diskAlert: Bool = false) {
         queue.async { [weak self] in
             guard let self else { return }
             self.demand = SamplingDemand(metrics: metrics, cpuAlert: cpuAlert, temperatureAlert: temperatureAlert,
-                                         lowPower: lowPower, inactive: inactive, visible: self.demand.visible)
+                                         lowPower: lowPower, inactive: inactive, visible: self.demand.visible,
+                                         showSpace: showSpace, diskAlert: diskAlert)
             self.reschedule()
         }
     }
@@ -152,7 +154,7 @@ final class MonitorEngine {
 
     // MARK: - 采样
 
-    private func tick() {
+    private func tick(forceSpace: Bool = false) {
         guard !sleeping, timer != nil else { return }
         let now = Date()
         var reused: Set<MetricID> = []
@@ -163,6 +165,8 @@ final class MonitorEngine {
         let network = reused.contains(.network) ? latest.network : networkSampler.sample(now: now)
         let disk = reused.contains(.disk) ? latest.disk : diskSampler.sample(now: now)
         let battery = SamplingDemand.due(&lastBattery, now, 60) ? batterySampler.sample() : latest.battery
+        let space = spaceSampler.sample(now: now, interval: demand.spaceInterval,
+                                        alert: demand.diskAlert, force: forceSpace)
         let snapshot = MetricSnapshot(
             timestamp: now,
             cpu: cpu,
@@ -171,7 +175,8 @@ final class MonitorEngine {
             disk: disk,
             sensors: sensorSampler.sample(),
             battery: battery,
-            diskSpace: spaceSampler.sample(now: now), memoryPressure: pressure.current, traffic: networkSampler.today,
+            diskSpace: space, diskAlertDue: spaceSampler.alertDue,
+            memoryPressure: pressure.current, traffic: networkSampler.today,
             reusedSamples: reused
         )
         latest = snapshot
@@ -191,7 +196,8 @@ final class MonitorEngine {
             self.reschedule()
             if !self.demand.needsSensors { self.latest.sensors = SensorGroup(temperatures: [], fans: []) }
             if visible && !self.sleeping {
-                self.latest.diskSpace = self.spaceSampler.sample(now: Date(), opening: true)
+                self.latest.diskSpace = self.spaceSampler.refresh(now: Date())
+                self.latest.diskAlertDue = false
             }
         }
     }

@@ -113,7 +113,7 @@ final class AlertEvaluator {
             disk = Channel()
             lastDiskSample = nil
         }
-        if let rule = diskThreshold {
+        if let rule = diskThreshold, snapshot.diskAlertDue {
             guard let space = snapshot.diskSpace else {
                 _ = disk.observe(nil, threshold: Double(rule.value))
                 return events

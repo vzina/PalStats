@@ -7,6 +7,10 @@ struct SamplingDemand {
     var lowPower = false
     var inactive = false
     var visible = false
+    var showSpace = false
+    var diskAlert = false
+
+    var spaceInterval: TimeInterval? { visible ? 5 : (showSpace ? 10 : nil) }
 
     var saving: Bool { lowPower || inactive }
     var needsSensors: Bool { temperatureAlert || (!inactive && (visible || metrics.contains(.temperature) || metrics.contains(.fan))) }

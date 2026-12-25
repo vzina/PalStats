@@ -103,6 +103,7 @@ struct MetricSnapshot {
     var sensors: SensorGroup
     let battery: BatteryInfo?
     var diskSpace: DiskSpace? = nil
+    var diskAlertDue = true
     var memoryPressure: MemoryPressureLevel? = nil
     var traffic: TrafficTotals = .zero
     // UI 可复用最近一次读数，但缓存不能伪装成新的历史点。
