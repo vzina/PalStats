@@ -52,14 +52,25 @@ struct GeneralSettingsTab: View {
                 LabeledContent(L("当前版本", "Current version")) {
                     Text(AppVersion.current.label).monospacedDigit().textSelection(.enabled)
                 }
+                if updates.supportsAutomaticChecks {
+                    Toggle(L("自动检查更新", "Automatically check for updates"), isOn: $updates.automaticChecks)
+                    Picker(L("检查频率", "Check frequency"), selection: $updates.frequency) {
+                        Text(L("每天", "Daily")).tag(UpdateFrequency.daily)
+                        Text(L("每周", "Weekly")).tag(UpdateFrequency.weekly)
+                    }.disabled(!updates.automaticChecks)
+                    LabeledContent(L("上次检查", "Last checked")) {
+                        Text(updates.lastChecked?.formatted(date: .abbreviated, time: .shortened) ?? L("从未检查", "Never"))
+                    }
+                    Text(L("下载和安装更新前会询问你。", "You’ll be asked before updates are downloaded or installed."))
+                        .font(.caption).foregroundStyle(.secondary)
+                }
                 HStack(spacing: 18) {
                     if !AppCapabilities.isSandboxed {
                         Button(updates.checking ? L("正在检查更新…", "Checking for Updates…") : L("检查更新…", "Check for Updates…")) { updates.check() }
                             .disabled(updates.checking)
-                            .help(L("仅点击时查询 GitHub 上的最新正式版，不自动下载安装。",
-                                    "Checks GitHub for the latest release only when you click. Nothing is downloaded or installed automatically."))
+                            .help(L("立即检查最新正式版。", "Check for the latest stable release now."))
                     }
-                    Link(L("更新记录", "Release Notes"), destination: URL(string: "https://github.com/vzina/PalStats/releases")!)
+                    Link(L("更新记录与下载", "Releases and Downloads"), destination: UpdateChecker.releases)
                     Link(L("反馈问题", "Report an Issue"), destination: URL(string: "https://github.com/vzina/PalStats/issues")!)
                 }
             }

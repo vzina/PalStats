@@ -62,6 +62,11 @@ cp Resources/AppIcon.icns "$APP/Contents/Resources/"
 cp -R Resources/*.lproj "$APP/Contents/Resources/"
 printf 'APPL????' > "$APP/Contents/PkgInfo"
 chmod +x "$APP/Contents/MacOS/PalStats" "$APP/Contents/MacOS/palstats-helper"
+identity=""
+if [[ $mode == developer-id ]]; then
+    identity=${PALSTATS_SIGN_ID:?需要 Developer ID 证书}
+fi
+bash Scripts/embed_sparkle.sh "$APP" "$ARM64_BIN" "$identity"
 
 if [[ "$mode" == --release ]]; then
     plist="$APP/Contents/Info.plist"

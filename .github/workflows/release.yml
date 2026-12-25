@@ -20,8 +20,30 @@ jobs:
           persist-credentials: false
       - name: Run all tests
         run: swift test --jobs 4
+      - name: Prepare Sparkle tools
+        run: bash Scripts/sparkle_tools.sh
       - name: Package Universal ZIP and DMG
-        run: bash Scripts/sign_and_package.sh --release "$GITHUB_REF_NAME" "$GITHUB_RUN_NUMBER"
+        id: package
+        env:
+          SPARKLE_PUBLIC_KEY: ${{ vars.SPARKLE_PUBLIC_KEY }}
+        run: |
+          set -euo pipefail
+          : "${SPARKLE_PUBLIC_KEY:?Missing Sparkle public key}"
+          bash Scripts/sign_and_package.sh --release "$GITHUB_REF_NAME" "$GITHUB_RUN_NUMBER"
+          version=${GITHUB_REF_NAME#v}
+          zip="build/release/$version/PalStats-$version-Universal.zip"
+          key=$(unzip -p "$zip" PalStats.app/Contents/Info.plist | plutil -extract SUPublicEDKey raw -)
+          [[ "$key" == "$SPARKLE_PUBLIC_KEY" ]]
+          echo "public_key=$key" >> "$GITHUB_OUTPUT"
+      - name: Sign and verify Sparkle update and feed
+        env:
+          SPARKLE_PUBLIC_KEY: ${{ steps.package.outputs.public_key }}
+          SPARKLE_PRIVATE_KEY: ${{ secrets.SPARKLE_PRIVATE_KEY }}
+        run: bash Scripts/sign_feed.sh "$GITHUB_REF_NAME" "$GITHUB_RUN_NUMBER"
+      - name: Checksum verified feed
+        run: |
+          cd "build/release/${GITHUB_REF_NAME#v}"
+          shasum -a 256 appcast.xml >> SHA256SUMS.txt
       - uses: actions/upload-artifact@v4
         with:
           name: release-packages
@@ -50,9 +72,12 @@ jobs:
           cd "packages/$version"
           name="PalStats-$version-Universal"
           sha256sum -c SHA256SUMS.txt
+          test -s appcast.xml
+          grep -q '^<!-- sparkle-signatures:$' appcast.xml
+          grep -q 'sparkle:edSignature="' appcast.xml
           commit=$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_REF_NAME" --jq .sha)
           [[ "$commit" == "$GITHUB_SHA" ]] || { echo 'Tag changed during build'; exit 1; }
           gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag \
             --title "PalStats $GITHUB_REF_NAME" --generate-notes \
             --notes '适用于 macOS 13+（Apple Silicon 和 Intel）。临时签名，未经 Apple 公证，Gatekeeper 可能阻止打开。' \
-            "$name.zip" "$name.dmg" SHA256SUMS.txt
+            "$name.zip" "$name.dmg" SHA256SUMS.txt appcast.xml

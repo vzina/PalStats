@@ -36,7 +36,11 @@ Right-click the menu bar item and open **Settings → General → Language**. Ch
 
 ### 检查更新
 
-在 GitHub 分发版中，右键单击菜单栏指标，或打开「偏好设置 → 通用 → 关于 PalStats」，选择「检查更新」。仅点击时向 GitHub 请求最新正式版信息，在本机比较版本，不发送监控数据。发现新版本后可打开发布页面手动下载，不会自动安装。测试版可以升级到同版本号的正式版。
+已安装 v1.0.2 或更早版本的用户，需要先手动安装首个支持 Sparkle 的正式版。请先退出旧版，将新应用拖入「应用程序」，不要直接从 DMG 运行。
+
+右键菜单栏指标选择「检查更新」，或打开「偏好设置 → 通用 → 关于 PalStats」。启用更新签名的 GitHub 版支持每天或每周自动检查；获得你的同意后才定期连接 GitHub，不上传监控数据。发现新版后，可查看发布说明，确认下载、安装并重启。更新清单和 ZIP 均需通过签名验证。若更新失败，可通过「更新记录与下载」手动安装。
+
+未配置签名公钥的本地构建仅提供手动查询和网页下载；沙盒构建不运行更新器。Sparkle 的签名不能代替 Apple 公证。
 
 ## 趋势与应用排行
 
@@ -66,7 +70,7 @@ Right-click the menu bar item and open **Settings → General → Language**. Ch
 
 ## 从源码构建
 
-需要 macOS、Xcode 和 Swift 5.9 或更高版本。项目使用 Swift Package Manager、SwiftUI 和 AppKit，不依赖第三方 Swift 包。
+需要 macOS、Xcode 和 Swift 5.9 或更高版本。项目使用 Swift Package Manager、SwiftUI 和 AppKit，首次构建需下载固定版本的 [Sparkle](https://sparkle-project.org/) 更新框架（[许可](Resources/Sparkle-LICENSE.txt)）。
 
 ```bash
 git clone https://github.com/vzina/PalStats.git

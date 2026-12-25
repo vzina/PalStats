@@ -31,6 +31,7 @@ cp "$BIN_DIR/palstats-helper" "$APP/Contents/MacOS/palstats-helper"
 cp Resources/Info.plist "$APP/Contents/Info.plist"
 cp Resources/AppIcon.icns "$APP/Contents/Resources/AppIcon.icns"
 cp -R Resources/*.lproj "$APP/Contents/Resources/"
+bash Scripts/embed_sparkle.sh "$APP" "$BIN_DIR"
 printf 'APPL????' > "$APP/Contents/PkgInfo"
 
 if [[ "$SANDBOX" == "sandbox" ]]; then

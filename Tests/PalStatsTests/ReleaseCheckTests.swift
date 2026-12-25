@@ -35,4 +35,40 @@ final class ReleaseCheckTests: XCTestCase {
         XCTAssertNotNil(item.action)
         XCTAssertFalse(UpdateChecker.shared.checking)
     }
+
+    func testSparkleRequiresSafeConfigurationAndNormalRuntime() {
+        let info: [String: Any] = ["SUFeedURL": "https://example.org/appcast.xml",
+                                   "SURequireSignedFeed": true, "SUVerifyUpdateBeforeExtraction": true,
+                                   "SUPublicEDKey": Data(repeating: 42, count: 32).base64EncodedString(),
+                                   "SUAllowsAutomaticUpdates": false]
+        XCTAssertEqual(UpdateMode.resolve(info: info, sandboxed: false, testing: false), .sparkle)
+        XCTAssertEqual(UpdateMode.resolve(info: info, sandboxed: true, testing: false), .disabled)
+        XCTAssertEqual(UpdateMode.resolve(info: info, sandboxed: false, testing: true), .disabled)
+        for key in info.keys {
+            var missing = info
+            missing[key] = nil
+            XCTAssertEqual(UpdateMode.resolve(info: missing, sandboxed: false, testing: false), .manual, key)
+        }
+        let unsafe: [String: Any] = ["SUFeedURL": "http://example.org/appcast.xml",
+                                     "SUPublicEDKey": "invalid", "SUAllowsAutomaticUpdates": true]
+        for (key, value) in unsafe {
+            var invalid = info
+            invalid[key] = value
+            XCTAssertEqual(UpdateMode.resolve(info: invalid, sandboxed: false, testing: false), .manual, key)
+        }
+    }
+
+    @MainActor
+    func testXCTestCannotStartUpdaterOrManualNetworkCheck() {
+        let checker = UpdateChecker.shared
+        checker.start()
+        checker.check()
+        XCTAssertFalse(checker.supportsAutomaticChecks)
+        XCTAssertFalse(checker.checking)
+    }
+
+    func testCheckIntervalsInSeconds() {
+        XCTAssertEqual(UpdateFrequency.daily.rawValue, 24 * 60 * 60)
+        XCTAssertEqual(UpdateFrequency.weekly.rawValue, 7 * 24 * 60 * 60)
+    }
 }

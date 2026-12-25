@@ -14,10 +14,17 @@ let package = Package(
         .macOS(.v13)
     ],
     targets: [
+        .binaryTarget(
+            name: "Sparkle",
+            url: "https://github.com/sparkle-project/Sparkle/releases/download/2.11.1/Sparkle-for-Swift-Package-Manager.zip",
+            checksum: "a2117a9371eae8058cee212525e16c0613b553ab068e66e70642e3b0a3ef9628"
+        ),
         // 主 App（菜单栏应用，LSUIElement，无 Dock 图标）
         .executableTarget(
             name: "PalStats",
-            path: "Sources/PalStats"
+            dependencies: ["Sparkle"],
+            path: "Sources/PalStats",
+            linkerSettings: [.unsafeFlags(["-Xlinker", "-rpath", "-Xlinker", "@executable_path/../Frameworks"])]
         ),
         // SharedHelper：独立命令行工具（温度/风扇传感器读取）。
         // 本批次为占位实现；完整 SMC 读取在「传感器迭代」批次完成。

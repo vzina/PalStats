@@ -59,9 +59,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         engine.flushTraffic()
     }
 
-    func applicationDidFinishLaunching(_ notification: Notification) {
+    @MainActor func applicationDidFinishLaunching(_ notification: Notification) {
         // 先注册观察者，再由 refreshTier 的首次发布启动采样，避免错过首帧。
         statusController = StatusItemController(engine: engine, settings: settings)
+        UpdateChecker.shared.start()
 
         // 告警服务：订阅快照评估阈值；状态变化 → 菜单栏文字着色
         //    （告警默认全关：AppSettings 默认值保证 evaluate 全部传 nil 阈值）

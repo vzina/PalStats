@@ -12,6 +12,14 @@
 
 GitHub Release 是版本发布记录，不代表 Apple 已认证应用。自动发布不读取 Apple 证书，也不会上传本机已公证的应用。
 
+## 配置应用内升级
+
+首次发布前，在 GitHub Actions 配置仓库变量 `SPARKLE_PUBLIC_KEY` 和同一密钥对的仓库机密 `SPARKLE_PRIVATE_KEY`。本项目使用 Base64 编码的 32 字节 Ed25519 公钥和私钥种子。生产密钥已配置时不要重新生成。维护者请妥善备份原密钥：本机登录钥匙串的项目为 `PalStats Sparkle Updates`，账号为 `vzina/PalStats`。不要输出、提交或通过聊天传递私钥。保护版本标签和工作流写权限，仅从经过审核的提交发布。
+
+工作流使用 [工具下载脚本](../Scripts/sparkle_tools.sh) 获取与 SwiftPM 一致的 Sparkle 2.11.1，核对 SHA-256 后使用官方 `sign_update`。仅签名步骤接触私钥；[签名脚本](../Scripts/sign_feed.sh) 验证 ZIP 和更新清单的签名，缺少密钥或验签失败均中止发布。升级框架需同步更新 SwiftPM 二进制包及工具归档的版本和校验值。
+
+应用从 `https://github.com/vzina/PalStats/releases/latest/download/appcast.xml` 查询最新正式版。请确保新正式版的构建号严格递增，保留工作流运行编号的连续性，不要把不带签名清单的版本设为 Latest。清单或 ZIP 发布后不可修改。旧版 v1.0.2 仍需手动升级一次。首次上线前不会有可用的生产清单。
+
 ## 推送版本标签
 
 1. 确认仓库已启用 Actions，允许使用官方 GitHub Actions，且发布任务可获得 `contents: write` 权限。工作流使用内置令牌，无需个人访问令牌。
@@ -41,11 +49,12 @@ git push origin refs/tags/v1.0.0
 1. `build` 在 macOS 上运行完整测试，分别编译 arm64 和 x86_64，再合并主程序和辅助程序。应用版本来自标签，构建号来自工作流运行编号。脚本先签辅助程序，再签应用，验证签名和安装包后上传构建产物，保留 7 天。
 2. `publish` 下载产物，复核校验和及标签指向，创建 Release 并上传附件。只有这个任务需要仓库写权限。构建产物到期不影响 Release 附件。
 
-以 `v1.0.0` 为例，将以下三个文件下载到同一目录：
+以 `v1.0.0` 为例，将以下四个文件下载到同一目录：
 
 ```text
 PalStats-1.0.0-Universal.dmg
 PalStats-1.0.0-Universal.zip
+appcast.xml
 SHA256SUMS.txt
 ```
 
@@ -63,6 +72,14 @@ shasum -a 256 -c SHA256SUMS.txt
 ```
 
 该模式在独立目录组装应用，不覆盖 `build/PalStats.app`。重复使用相同版本号会更新该版本目录下的安装包。
+
+本地未设置 `SPARKLE_PUBLIC_KEY` 时不启用原位升级。要验证安装链路，在独立工作副本中执行以下操作（需要登录 macOS 图形会话、Python 3 和 Xcode）。测试创建临时密钥、应用标识和回环服务器，使用真实框架、签名脚本及专用测试入口完成替换重启，不启动或覆盖已安装的 PalStats。
+
+```bash
+bash Scripts/sparkle_tools.sh
+bash Scripts/sign_and_package.sh --build-only
+bash Scripts/test_sparkle_update.sh build/PalStats.app
+```
 
 ## 排查失败
 

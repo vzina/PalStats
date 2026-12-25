@@ -1,4 +1,6 @@
 import AppKit
+import Combine
+import Sparkle
 
 enum ReleaseCheck {
     enum Result: Equatable {
@@ -40,16 +42,75 @@ enum ReleaseCheck {
     }
 }
 
+enum UpdateMode {
+    case disabled, manual, sparkle
+
+    static func resolve(info: [String: Any], sandboxed: Bool, testing: Bool) -> Self {
+        guard !sandboxed, !testing else { return .disabled }
+        // Sparkle pairs automatic downloads with automatic installation. Require explicit consent instead.
+        guard info["SUAllowsAutomaticUpdates"] as? Bool == false,
+              info["SURequireSignedFeed"] as? Bool == true,
+              info["SUVerifyUpdateBeforeExtraction"] as? Bool == true,
+              let key = info["SUPublicEDKey"] as? String, Data(base64Encoded: key)?.count == 32,
+              let feed = info["SUFeedURL"] as? String, let url = URL(string: feed),
+              url.scheme == "https", url.host?.isEmpty == false else { return .manual }
+        return .sparkle
+    }
+}
+
+enum UpdateFrequency: TimeInterval {
+    case daily = 86400, weekly = 604800
+}
+
 @MainActor
 final class UpdateChecker: ObservableObject {
     static let shared = UpdateChecker()
-    @Published private(set) var checking = false
+    static let releases = URL(string: "https://github.com/vzina/PalStats/releases")!
+    private let mode = UpdateMode.resolve(
+        info: Bundle.main.infoDictionary ?? [:], sandboxed: AppCapabilities.isSandboxed,
+        testing: NSClassFromString("XCTestCase") != nil || ProcessInfo.processInfo.processName == "xctest"
+            || ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil)
+    private var controller: SPUStandardUpdaterController?
+    private var observation: AnyCancellable?
+    @Published private var manualCheckInProgress = false
+
+    private var updater: SPUUpdater? { controller?.updater }
+    var supportsAutomaticChecks: Bool { updater != nil }
+    var checking: Bool { manualCheckInProgress || updater?.canCheckForUpdates == false }
+    var lastChecked: Date? { updater?.lastUpdateCheckDate }
+    var automaticChecks: Bool {
+        get { updater?.automaticallyChecksForUpdates ?? false }
+        set { updater?.automaticallyChecksForUpdates = newValue }
+    }
+    var frequency: UpdateFrequency {
+        get { UpdateFrequency(rawValue: updater?.updateCheckInterval ?? 0) ?? .daily }
+        set { updater?.updateCheckInterval = newValue.rawValue }
+    }
+
+    func start() {
+        guard mode == .sparkle, controller == nil else { return }
+        // Sparkle owns the permission prompt, schedule and persisted user preferences.
+        let controller = SPUStandardUpdaterController(startingUpdater: true, updaterDelegate: nil, userDriverDelegate: nil)
+        self.controller = controller
+        let updater = controller.updater
+        observation = Publishers.Merge4(
+            updater.publisher(for: \.canCheckForUpdates).map { _ in () },
+            updater.publisher(for: \.automaticallyChecksForUpdates).map { _ in () },
+            updater.publisher(for: \.updateCheckInterval).map { _ in () },
+            updater.publisher(for: \.lastUpdateCheckDate).map { _ in () }
+        ).sink { [weak self] in self?.objectWillChange.send() }
+    }
 
     func check() {
-        guard !checking else { return }
-        checking = true
+        guard mode != .disabled, !checking else { return }
+        if let controller {
+            NSApp.activate(ignoringOtherApps: true)
+            controller.checkForUpdates(nil)
+            return
+        }
+        manualCheckInProgress = true
         Task {
-            defer { checking = false }
+            defer { manualCheckInProgress = false }
             let alert = NSAlert()
             let current = AppVersion.current.version
             var page: URL?
@@ -70,13 +131,13 @@ final class UpdateChecker: ObservableObject {
                 case .unknown(let number):
                     alert.messageText = L("最新正式版为 \(number)", "Latest Stable Release: \(number)")
                     alert.informativeText = L("无法识别当前版本，请手动核对。", "PalStats couldn’t identify your current version. Please check it manually.")
-                    page = URL(string: "https://github.com/vzina/PalStats/releases")
+                    page = Self.releases
                 }
             } catch {
                 alert.messageText = L("无法检查更新", "Unable to Check for Updates")
                 alert.informativeText = L("未能获取 GitHub 正式版信息。请检查网络后重试，或直接查看发布页面。",
                                           "PalStats couldn’t get release information from GitHub. Check your connection and try again, or visit the releases page.")
-                page = URL(string: "https://github.com/vzina/PalStats/releases")
+                page = Self.releases
             }
             if page != nil { alert.addButton(withTitle: L("查看发布页面", "View Releases")) }
             alert.addButton(withTitle: page == nil ? L("好", "OK") : L("取消", "Cancel"))
