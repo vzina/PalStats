@@ -1,0 +1,106 @@
+// 仅采样当前桌面会话的常规应用主进程，不累加 Helper、渲染进程等子进程。
+//
+// 口径说明（诚实标注）：
+// - 内存 = phys_footprint（与活动监视器"内存"口径接近）；
+// - CPU% = rusage user+system 时间差分 / 墙钟差分 × 100（多核进程可超 100%，与活动监视器一致）；
+//   首次读取无差分基准 → cpuPercent 为 nil，UI 显示"—"。
+//
+// 仅在面板打开或手动刷新时调用，不进采样循环。
+// 容错：单个进程读取失败（刚退出/权限）静默跳过，不报错。
+import Foundation
+import Darwin
+import AppKit
+
+/// 单个进程条目（面板进程列表数据源）
+struct ProcessItem: Identifiable, Hashable {
+    let pid: pid_t
+    let name: String
+    let executablePath: String?
+    let memoryBytes: UInt64
+    let cpuPercent: Double?   // nil = 暂无差分基准
+    var launchDate: Date? = nil
+    var id: pid_t { pid }
+}
+
+final class ProcessListProvider {
+
+    enum SortOrder: Hashable {
+        case name, cpu, memory
+
+        func ranked(_ items: [ProcessItem], ascending: Bool, limit: Int = 100) -> [ProcessItem] {
+            let sorted = items.sorted { a, b in
+                switch self {
+                case .name:
+                    let order = a.name.localizedStandardCompare(b.name)
+                    if order != .orderedSame { return order == (ascending ? .orderedAscending : .orderedDescending) }
+                case .cpu:
+                    // 缺测值不等同于空闲，升序和降序都置底。
+                    if let x = a.cpuPercent, let y = b.cpuPercent {
+                        if x != y { return ascending ? x < y : x > y }
+                    } else if (a.cpuPercent == nil) != (b.cpuPercent == nil) {
+                        return a.cpuPercent != nil
+                    }
+                case .memory:
+                    if a.memoryBytes != b.memoryBytes {
+                        return ascending ? a.memoryBytes < b.memoryBytes : a.memoryBytes > b.memoryBytes
+                    }
+                }
+                return a.pid < b.pid
+            }
+            return Array(sorted.prefix(max(0, limit)))
+        }
+    }
+
+    /// 进程重启后即使 PID 复用也要重新建立基准。
+    private var previousCpu: [pid_t: (ticks: UInt64, start: UInt64, time: UInt64)] = [:]
+
+    /// 排序只针对可读取的主进程。
+    func refresh(sortBy: SortOrder, limit: Int = 100) -> [ProcessItem] {
+        sortBy.ranked(scan(), ascending: sortBy == .name, limit: limit)
+    }
+
+    func scan() -> [ProcessItem] {
+        // 不按名称或父 PID 猜测应用身份；最小化、隐藏的常规应用依然保留。
+        let applications = NSWorkspace.shared.runningApplications
+        var items: [ProcessItem] = []
+        var seenPids = Set<pid_t>()
+
+        for app in applications where app.activationPolicy == .regular && !app.isTerminated {
+            let pid = app.processIdentifier
+            guard pid > 1, let url = app.executableURL, seenPids.insert(pid).inserted else { continue }
+
+            var info = rusage_info_current()
+            // proc_pid_rusage 形参为 rusage_info_t?（指针重解释后传入）；
+            // 读取失败静默跳过——降级容错，不假设一定成功。
+            let result = withUnsafeMutablePointer(to: &info) { pointer in
+                pointer.withMemoryRebound(to: rusage_info_t?.self, capacity: 1) {
+                    proc_pid_rusage(pid, RUSAGE_INFO_CURRENT, $0)
+                }
+            }
+            guard result == 0, !app.isTerminated else { continue }
+
+            // rusage 的 CPU 时间与 mach_absolute_time 使用相同的 Mach 时间单位。
+            let now = mach_absolute_time()
+            let busy = info.ri_user_time &+ info.ri_system_time
+            var cpuPercent: Double?
+            if let previous = previousCpu[pid], previous.start == info.ri_proc_start_abstime,
+               busy >= previous.ticks, now > previous.time {
+                cpuPercent = Double(busy - previous.ticks) / Double(now - previous.time) * 100
+            }
+            previousCpu[pid] = (busy, info.ri_proc_start_abstime, now)
+
+            items.append(ProcessItem(
+                pid: pid,
+                name: app.localizedName ?? url.lastPathComponent,
+                executablePath: url.path,
+                memoryBytes: info.ri_phys_footprint,
+                cpuPercent: cpuPercent, launchDate: app.launchDate))
+        }
+
+        // 清理已退出进程的基准，防止字典无限增长
+        previousCpu = previousCpu.filter { seenPids.contains($0.key) }
+
+        return items
+    }
+
+}
