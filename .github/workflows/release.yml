@@ -1,0 +1,58 @@
+name: Publish PalStats
+
+on:
+  push:
+    tags: ['v[0-9]+.[0-9]+.[0-9]+']
+
+permissions:
+  contents: read
+
+concurrency: release-${{ github.ref }}
+
+jobs:
+  build:
+    if: github.event.created && !github.event.deleted
+    runs-on: macos-15
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Run all tests
+        run: swift test --jobs 4
+      - name: Package Universal ZIP and DMG
+        run: bash Scripts/sign_and_package.sh --release "$GITHUB_REF_NAME" "$GITHUB_RUN_NUMBER"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-packages
+          path: build/release/
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 7
+
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: release-packages
+          path: packages
+      - name: Verify tag and publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          version=${GITHUB_REF_NAME#v}
+          cd "packages/$version"
+          name="PalStats-$version-Universal"
+          sha256sum -c SHA256SUMS.txt
+          commit=$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_REF_NAME" --jq .sha)
+          [[ "$commit" == "$GITHUB_SHA" ]] || { echo 'Tag changed during build'; exit 1; }
+          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag \
+            --title "PalStats $GITHUB_REF_NAME" --generate-notes \
+            --notes '适用于 macOS 13+（Apple Silicon 和 Intel）。临时签名，未经 Apple 公证，Gatekeeper 可能阻止打开。' \
+            "$name.zip" "$name.dmg" SHA256SUMS.txt
