@@ -29,6 +29,7 @@ mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp "$BIN_DIR/PalStats" "$APP/Contents/MacOS/PalStats"
 cp "$BIN_DIR/palstats-helper" "$APP/Contents/MacOS/palstats-helper"
 cp Resources/Info.plist "$APP/Contents/Info.plist"
+cp Resources/AppIcon.icns "$APP/Contents/Resources/AppIcon.icns"
 printf 'APPL????' > "$APP/Contents/PkgInfo"
 
 if [[ "$SANDBOX" == "sandbox" ]]; then
