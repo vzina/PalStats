@@ -9,10 +9,29 @@ final class CPULoadTests: XCTestCase {
             let ticks: [Int32] = map.flatMap { $0 == .efficiency ? [57, 0, 43, 0] : [11, 0, 89, 0] }
             let load = try XCTUnwrap(CPUSampler.load(previous: Array(repeating: 0, count: ticks.count),
                                                     current: ticks, topology: map))
-            let groups = CoreLoadView(load: load, showGroups: true).groups
-            XCTAssertEqual(groups.map(\.caption), ["能效核 ×4 · 平均 57%", "性能核 ×10 · 平均 11%"])
+            let groups = CoreLoadView(load: load, showGroups: true, labels: CoreLabels(language: "zh-Hans")).groups
+            XCTAssertEqual(groups.map(\.caption), ["能效核 4 核 · 57%", "性能核 10 核 · 11%"])
+            let english = CoreLoadView(load: load, showGroups: true, labels: CoreLabels(language: "en-US")).groups
+            XCTAssertEqual(english.map(\.caption), ["4 E-cores · 57%", "10 P-cores · 11%"])
             XCTAssertEqual(groups.map { $0.cores.map(\.user) }, [Array(repeating: 0.57, count: 4), Array(repeating: 0.11, count: 10)])
             XCTAssertTrue(CoreLoadView(load: load).groups.isEmpty)
+        }
+    }
+
+    func testEqualWidthsAndHoverAcrossRows() {
+        for count in [1, 8, 14, 24, 32, 33, 48, 64, 65, 128] {
+            let grid = CoreGrid(count: count, width: 318)
+            XCTAssertEqual(grid.rows, (count + 31) / 32)
+            XCTAssertLessThanOrEqual(grid.columns, 32)
+            for index in 0..<count {
+                let rect = grid.rect(index)
+                XCTAssertEqual(rect.width, grid.rect(0).width)
+                XCTAssertLessThanOrEqual(rect.maxX, 318.001)
+                XCTAssertLessThanOrEqual(rect.maxY, grid.height)
+                XCTAssertEqual(grid.index(at: CGPoint(x: rect.midX, y: rect.midY)), index)
+                XCTAssertNil(grid.index(at: CGPoint(x: rect.maxX + 0.5, y: rect.midY)))
+            }
+            XCTAssertNil(grid.index(at: CGPoint(x: 1, y: 30)))
         }
     }
 
