@@ -152,11 +152,10 @@ private struct ResourceOverview: View {
                 }
             }.frame(height: 42)
             if current.id == .cpu, let cpu = model.snapshot.cpu, !cpu.cores.isEmpty {
-                CoreLoadView(load: cpu)
-            }
-            if settings.showPECores, let cpu = model.snapshot.cpu,
+                CoreLoadView(load: cpu, showGroups: settings.showPECores)
+            } else if settings.showPECores, let cpu = model.snapshot.cpu,
                let p = cpu.pClusterPercent, let e = cpu.eClusterPercent {
-                Text("性能核 \(cpu.pCoreCount ?? 0)P  \(Format.percent(p))    能效核 \(cpu.eCoreCount ?? 0)E  \(Format.percent(e))")
+                Text("能效核平均 \(Format.percent(e))    性能核平均 \(Format.percent(p))")
                     .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
             }
             TrendChartView(title: "\(current.title) · 最近 \(Format.window(settings.trendDurationSeconds))",

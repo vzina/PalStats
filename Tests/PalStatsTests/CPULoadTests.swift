@@ -2,6 +2,20 @@ import XCTest
 @testable import PalStats
 
 final class CPULoadTests: XCTestCase {
+    @MainActor
+    func testCoreLabelsFollowTheirBars() throws {
+        let topology = Array(repeating: CPUCluster.performance, count: 10) + Array(repeating: .efficiency, count: 4)
+        for map in [topology, Array(topology.reversed())] {
+            let ticks: [Int32] = map.flatMap { $0 == .efficiency ? [57, 0, 43, 0] : [11, 0, 89, 0] }
+            let load = try XCTUnwrap(CPUSampler.load(previous: Array(repeating: 0, count: ticks.count),
+                                                    current: ticks, topology: map))
+            let groups = CoreLoadView(load: load, showGroups: true).groups
+            XCTAssertEqual(groups.map(\.caption), ["能效核 ×4 · 平均 57%", "性能核 ×10 · 平均 11%"])
+            XCTAssertEqual(groups.map { $0.cores.map(\.user) }, [Array(repeating: 0.57, count: 4), Array(repeating: 0.11, count: 10)])
+            XCTAssertTrue(CoreLoadView(load: load).groups.isEmpty)
+        }
+    }
+
     func testEfficiencyFirstAndWeightedTotals() throws {
         // 每核依次为用户、系统、空闲、低优先级用户时间。
         let ticks: [Int32] = [10, 5, 80, 5, 110, 40, 50, 0]
